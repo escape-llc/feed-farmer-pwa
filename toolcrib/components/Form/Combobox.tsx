@@ -1,6 +1,6 @@
 'use client';
 
-/* eslint-disable react-hooks/refs -- selectedLabelsRef below is a persistent,
+/* eslint-disable react-hooks-js/refs -- selectedLabelsRef below is a persistent,
    incrementally-populated label cache read/written synchronously during
    render (see its own comment for why: labels must survive staticOptions/
    asyncOptions no longer containing a matching entry, e.g. after an async
@@ -25,23 +25,27 @@ import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 // Base UI's Combobox (mui/base-ui#5528: its non-modal popup aria-hides outside
 // content that stays tabbable).
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { ANCHORED_POP, DROPDOWN_COLLISION, OverlayCSP, useOverlayAnimations, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+import { ANCHORED_POP, DROPDOWN_COLLISION, OverlayAnimationSheet, OverlayCSP, useAnchoredBoundary, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
 import { useOptionalFormContext } from './FormContext';
+import { useFieldInvalid, INVALID_COLOR } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
 import { FieldContext } from './FieldContext';
 import { aiBus } from '../../eventBus/eventBus';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceOverlay, useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 import { computeCornerSquaring, useActualPopoverSide } from '../../theme/connectedPopoverStyles';
 import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useNonce } from '../../theme/nonceContext';
+import { ComponentSheet } from '../../theme/styleWriter';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
+import { cornerRadius, readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
-import { ComboboxThemeSlice, type ComboboxSliceState } from './ComboboxSlice';
+import { comboboxGrouped, type ComboboxSlicePatch } from './ComboboxSlice';
 import { CONTROL_FONT_SIZE_VAR, resolveControlPadding, type ControlSize } from '../../theme/controlSize';
 import { Listbox, type ListboxOptionData } from '../Listbox/Listbox';
+import { PortalBoundary } from '../../theme/portalBoundary';
 import { type SubthemeName } from '../../theme/subtheme';
-import { resolveColorVariant, type ColorVariant, type Appearance } from '../../theme/colorVariant';
+import { resolveColorVariant, type ColorVariant, type Appearance, type ResolvedColorVariant } from '../../theme/colorVariant';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 
 const COMBOBOX_CHIP_REMOVE_STYLE_ID = 'toolcrib-combobox-chip-remove-focus';
@@ -50,7 +54,7 @@ const COMBOBOX_CHIP_REMOVE_STYLE_ID = 'toolcrib-combobox-chip-remove-focus';
 // background -- by default var(--ai-color-primary) (a selected chip is
 // persistent bucket-1 identity per AGENTS.md's color-buckets taxonomy), or
 // whatever `chipColor` (issue #426) resolves for that specific chip. The
-// shared `.ai-focus-ring` mechanism's own ring color (--ai-focus-ring) is
+// shared `.ai-focus-ring` mechanism's own ring color (--ai-color-focus-ring) is
 // primary-hued by design (focus rings stay primary-anchored everywhere, so
 // "this is keyboard-focused" reads as one consistent signal) -- so applying
 // it here would produce a ring with almost no contrast against a default
@@ -58,29 +62,20 @@ const COMBOBOX_CHIP_REMOVE_STYLE_ID = 'toolcrib-combobox-chip-remove-focus';
 //
 // `currentColor`, not a fixed token: the button inherits its chip's own
 // text color, which resolveColorVariant already picks as the readable
-// color for that chip's background (--ai-color-primary-text for the
+// color for that chip's background (--ai-color-on-primary for the
 // default solid primary chip -- pickReadableTextColor's WCAG-checked value,
-// harmonies.ts -- or a subtheme's -on-main/-text, etc.). The ring therefore
+// harmonies.ts -- or a subtheme's --ai-color-on-<name>, etc.). The ring therefore
 // contrasts against whichever background its own chip actually has, per
 // chip, with no per-color lookup here. #425's original version hardcoded
-// --ai-color-primary-text, correct only while every chip was primary.
-function injectComboboxChipRemoveStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    COMBOBOX_CHIP_REMOVE_STYLE_ID,
-    `
+// --ai-color-on-primary, correct only while every chip was primary.
+const COMBOBOX_CHIP_REMOVE_CSS = `
     .ai-combobox-chip-remove {
-      outline: var(--ai-focus-ring-width, 0.125rem) solid transparent;
-      outline-offset: var(--ai-focus-ring-offset, 0.125rem);
-      transition: outline-color var(--ai-transition-duration-normal, 0.2s) var(--ai-transition-easing, ease);
+      transition: outline-color var(--ai-duration-normal) var(--ai-easing);
     }
     .ai-combobox-chip-remove:focus-visible {
       outline-color: currentColor;
     }
-    `,
-    targetDocument,
-    nonce
-  );
-}
+`;
 
 /**
  * Color for one multi-select chip, returned by `<Combobox chipColor>`. Same
@@ -112,7 +107,7 @@ export interface ComboboxChipColor {
  * `defaultValue`/`onChange` all take a plain `string` when `multiple` is
  * false/omitted, and a `string[]` when it's true.
  */
-export interface ComboboxProps {
+export interface ComboboxProps extends DataAttributes {
   /** Element id. Auto-derived from `name` (or the inherited `<FormField>` name) if omitted — needed for `<FormField>`'s `<label htmlFor>` to associate with this control. */
   id?: string;
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
@@ -126,6 +121,8 @@ export interface ComboboxProps {
    * case, the same way it does for `Input`/`Select`/`Slider`.
    */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
   /** Id of the element that names this control. Used instead of the inherited `<FormField>` label when set. */
   'aria-labelledby'?: string;
   /**
@@ -172,23 +169,29 @@ export interface ComboboxProps {
   /** Message shown when no options match. @default 'No results' */
   noResultsMessage?: ReactNode;
   /** Per-instance overrides for input padding and item density. Only applies at the default `size="md"` — see `<Input>`'s own `size` doc for why. */
-  overrides?: Partial<ComboboxSliceState>;
+  overrides?: ComboboxSlicePatch;
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
   size?: ControlSize;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
   squareCorners?: SquareCornerOption;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
 }
 
 /**
  * @manifest Filterable text input with a listbox, supporting client-side or async search and single/multi selection, bound to Form context
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
 export const Combobox: React.FC<ComboboxProps> = ({
   id,
   name: propName,
   placeholder = 'Search...',
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
   'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
   options: staticOptions,
   onSearch,
   searchDebounceMs = 250,
@@ -203,6 +206,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
   overrides,
   size = 'md',
   squareCorners,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
@@ -210,8 +214,9 @@ export const Combobox: React.FC<ComboboxProps> = ({
   const effectiveId = id ?? (fieldName || undefined);
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const isError = fieldName && formContext ? formContext.touched[fieldName] && !!formContext.errors[fieldName] : false;
-  const comboboxVars = getSparseVariables(ComboboxThemeSlice, overrides ?? {});
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+  const { vars: comboboxVars, groups } = useInstanceScopedOverrides(comboboxGrouped, overrides);
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
   const strings = useLocaleStrings().combobox;
@@ -223,14 +228,11 @@ export const Combobox: React.FC<ComboboxProps> = ({
   // press; handleOpenChange below ignores close requests that start here.
   const anchorRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  // Surface mode (from React context): the popup is level 2 with no border, and the field's outline reads the domain's 3:1 input border.
+  const surface = useSurfaceOverlay();
+  const separation = useSeparation();
   const { container, zIndex } = useOverlayLayer('DROPDOWN');
-  useOverlayAnimations('toolcrib-combobox-animations', [{ className: 'ai-combobox-popup', ...ANCHORED_POP }]);
-  useInjectInteractionStyles();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectComboboxChipRemoveStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
-
+  const boundary = useAnchoredBoundary();
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
 
@@ -295,7 +297,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
   // collision regardless of what's requested, so the actual, possibly
   // flipped side (see useActualPopoverSide) is what corner-squaring uses.
   const actualSide = useActualPopoverSide(contentRef, 'bottom', open && !disabled);
-  const squaring = computeCornerSquaring(actualSide, 'stretch', open && !disabled, 'var(--ai-radius-md, 0.375rem)');
+  const squaring = computeCornerSquaring(actualSide, 'stretch', open && !disabled, 'var(--ai-radius-md)');
 
   // External/Form-driven value changes (not from a selection made through
   // this input) resync the displayed text in single mode — e.g.
@@ -508,18 +510,20 @@ export const Combobox: React.FC<ComboboxProps> = ({
 
   return (
     <OverlayCSP>
+    <OverlayAnimationSheet styleId="toolcrib-combobox-animations" parts={[{ className: 'ai-combobox-popup', ...ANCHORED_POP }]} />
+    <ComponentSheet id={COMBOBOX_CHIP_REMOVE_STYLE_ID} css={COMBOBOX_CHIP_REMOVE_CSS} />
     <BasePopover.Root open={open && !disabled} onOpenChange={handleOpenChange}>
         <div
           ref={anchorRef}
           className="ai-focus-ring"
           onClick={() => inputRef.current?.focus()}
-          style={{
+          style={readCorners({
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             gap: '0.25rem',
             width: '100%',
-            padding: resolveControlPadding(size, 'var(--ai-combobox-input-padding, 0.5rem 0.75rem)'),
+            padding: resolveControlPadding(size, 'var(--ai-combobox-input-padding)'),
             // All four corners as explicit longhands, not the `borderRadius`
             // shorthand -- squaring.triggerCornerStyle only ever includes
             // the specific corners currently squared (2 of 4, and *which*
@@ -532,48 +536,48 @@ export const Combobox: React.FC<ComboboxProps> = ({
             // instead of silently never updating. See AGENTS.md's own
             // documented fix for this same pattern (Button's corner-radius
             // computation).
-            borderTopLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderTopRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            background: 'var(--ai-bg-surface, #ffffff)',
+            borderTopLeftRadius: 'var(--ai-radius-md)',
+            borderTopRightRadius: 'var(--ai-radius-md)',
+            borderBottomLeftRadius: 'var(--ai-radius-md)',
+            borderBottomRightRadius: 'var(--ai-radius-md)',
+            // The error color when invalid, like Input; it only said so before.
+            border: `thin solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+            background: 'var(--ai-color-surface)',
             boxSizing: 'border-box',
             cursor: disabled ? 'not-allowed' : 'text',
             opacity: disabled ? 0.6 : 1,
-            outline: 'none',
-            // No inline transition -- .ai-focus-ring's own shared rule
-            // (interactionStyles.ts) already covers border-radius
-            // specifically for this reason (Combobox's own corner-squaring
-            // morph) and is !important, so this would be silently
-            // discarded outright, not just redundant (issue #411).
+            // No inline outline or transition -- .ai-focus-ring's own shared
+            // rule (interactionStyles.ts) declares both, border-radius among
+            // the transitioned properties for this corner-squaring morph
+            // (issue #411).
             ...squaring.triggerCornerStyle,
             ...comboboxVars,
             ...cornerOverrides,
-          }}
+          })}
         >
           {multiple &&
             selectedValues.map(v => {
               const chipSpec = chipColor?.(v);
-              const chipColors = resolveColorVariant({
+              const chipColors: ResolvedColorVariant = resolveColorVariant({
                 subtheme: chipSpec?.subtheme,
                 variant: chipSpec?.variant,
                 appearance: chipSpec?.appearance ?? 'solid',
               }) ?? {
-                background: 'var(--ai-color-primary, #3b82f6)',
-                border: 'var(--ai-color-primary, #3b82f6)',
-                color: 'var(--ai-color-primary-text, #ffffff)',
+                background: 'var(--ai-color-primary)',
+                border: 'var(--ai-color-primary)',
+                color: 'var(--ai-color-on-primary)',
               };
               return (
               <span
                 key={v}
-                data-chip-value={v}
+                data-ai-chip-value={v}
+                data-ai-domain={chipColors.domain}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.25rem',
                   padding: '0.125rem 0.375rem 0.125rem 0.5rem',
-                  borderRadius: 'var(--ai-radius-xl, 9999px)',
+                  ...cornerRadius('var(--ai-radius-xl)'),
                   background: chipColors.background,
                   // Inset box-shadow, not `border` -- 'soft'/'outline'
                   // chips need a visible edge, but a real border would
@@ -614,6 +618,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
               );
             })}
           <input
+            {...pickDataAttributes(rest)}
             ref={inputRef}
             id={effectiveId}
             aria-label={ariaLabel}
@@ -640,7 +645,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
             // aria-activedescendant would point at only exist while open.
             aria-activedescendant={open && !disabled ? activeOptionId : undefined}
             aria-invalid={isError || undefined}
-            aria-describedby={isError ? `${fieldName}-error` : undefined}
+            aria-describedby={describedBy}
             autoComplete="off"
             disabled={disabled}
             placeholder={hasValue && multiple ? undefined : placeholder}
@@ -686,7 +691,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
               border: 'none',
               outline: 'none',
               background: 'transparent',
-              color: 'var(--ai-text-primary, #111827)',
+              color: 'var(--ai-color-text)',
               fontSize: CONTROL_FONT_SIZE_VAR[size],
               padding: 0,
               cursor: disabled ? 'not-allowed' : 'text',
@@ -722,11 +727,11 @@ export const Combobox: React.FC<ComboboxProps> = ({
                 // stray, disconnected glyph rather than a real "clear all"
                 // control, easy to mistake for a rendering glitch
                 // (reported directly, from a real screenshot).
-                background: 'var(--ai-bg-container, #f3f4f6)',
+                background: 'var(--ai-color-surface-container)',
                 border: 'none',
-                borderRadius: 'var(--ai-radius-xl, 9999px)',
+                ...cornerRadius('var(--ai-radius-xl)'),
                 cursor: 'pointer',
-                color: 'var(--ai-text-secondary, #6b7280)',
+                color: 'var(--ai-color-text-muted)',
                 fontSize: '0.6875rem',
                 lineHeight: 1,
                 padding: 0,
@@ -738,7 +743,9 @@ export const Combobox: React.FC<ComboboxProps> = ({
         </div>
 
       <BasePopover.Portal container={container}>
+      <PortalBoundary>
         <BasePopover.Positioner
+          {...boundary}
           anchor={anchorRef}
           side="bottom"
           align="start"
@@ -764,6 +771,8 @@ export const Combobox: React.FC<ComboboxProps> = ({
           // press; this covers everything between them. Same as Select.
           onMouseDown={e => e.preventDefault()}
           className="ai-combobox-popup"
+          data-ai-domain="surface"
+          {...surface.attrs}
           style={{
             // Fits the viewport (#736): Base UI's Positioner sets --available-height
             // (space from the trigger to the viewport edge on this side),
@@ -772,14 +781,15 @@ export const Combobox: React.FC<ComboboxProps> = ({
             display: 'flex',
             flexDirection: 'column',
             width: 'var(--anchor-width)',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-            boxShadow: 'var(--ai-shadow-md, 0 0.625rem 1.5625rem -0.3125rem rgba(0,0,0,0.15))',
+            background: surface.background ?? 'var(--ai-color-surface)',
+            border: `${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
+            boxShadow: 'var(--ai-shadow-md)',
             overflow: 'hidden',
-            ...squaring.popupCornerStyle,
+            ...readCorners(squaring.popupCornerStyle),
             ...comboboxVars,
           }}
         >
+          <InstanceOverrideScope sliceId={comboboxGrouped.id} groups={groups}>
           <Listbox
             id={listboxId}
             // Named like the field it belongs to: axe exempts a listbox only while
@@ -795,11 +805,13 @@ export const Combobox: React.FC<ComboboxProps> = ({
             loadingMessage="Searching…"
             emptyMessage={noResultsMessage}
             multiSelectable={multiple}
-            itemPadding="var(--ai-combobox-item-padding, 0.4375rem 0.75rem)"
+            itemPadding="var(--ai-combobox-item-padding)"
             size={size}
           />
+          </InstanceOverrideScope>
         </BasePopover.Popup>
         </BasePopover.Positioner>
+      </PortalBoundary>
       </BasePopover.Portal>
     </BasePopover.Root>
     </OverlayCSP>

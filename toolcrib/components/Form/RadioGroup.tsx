@@ -1,23 +1,19 @@
 'use client';
 
-/* eslint-disable react-hooks/rules-of-hooks -- RadioGroup.Option below is a real
-   component (the documented Component.Slot = (props) => {...} pattern this
-   repo's AGENTS.md manifest section describes for slot discovery), calling
-   useContext internally. The lint rule's naming heuristic only recognizes a
-   bare PascalCase identifier as a valid component name, not a
-   `RadioGroup.Option =` assignment target, so it misreads this as a plain
-   non-component function calling hooks illegally. Confirmed false positive,
-   not a real bug -- this renders and tests correctly today. Scoped to just
-   this one rule for this file; every other react-hooks rule still applies. */
 import React, { type ReactNode, createContext, useContext, useState } from 'react';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { CONTROL_RESET, cornerRadius } from '../../theme/ruleReads';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group';
 import { Radio } from '@base-ui/react/radio';
 import { useOptionalFormContext } from './FormContext';
 import { FieldContext } from './FieldContext';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
-import { RadioGroupThemeSlice, type RadioGroupSliceState } from './RadioGroupSlice';
+import { useFieldInvalid, INVALID_COLOR } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { setTo } from '../../theme/patchAlgebra';
+import { radioGroupGrouped, type RadioGroupSlicePatch } from './RadioGroupSlice';
 import { CONTROL_FONT_SIZE_VAR, type ControlSize } from '../../theme/controlSize';
 
 /** Data shape for each option in a `<RadioGroup>`. */
@@ -38,7 +34,7 @@ export interface RadioOption {
  * Supports both data-driven (`options` array) and composition (`children`) patterns.
  * Binds to Form context via `name`.
  */
-export interface RadioGroupProps {
+export interface RadioGroupProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Controlled selected value. */
@@ -56,13 +52,17 @@ export interface RadioGroupProps {
   /** If true, all options are disabled. */
   disabled?: boolean;
   /** Per-instance overrides for option spacing and radio dot size. `overrides.dotSize` wins over `size` below if both are set. */
-  overrides?: Partial<RadioGroupSliceState>;
+  overrides?: RadioGroupSlicePatch;
   /** Control size — standardized with `<Button>` and every other sized control. Drives both the radio dot diameter (via the same scale as `overrides.dotSize`) and the option label's font size. @default 'md' */
   size?: ControlSize;
   /** Accessible name for the group. Only needed outside a `<FormField label>`, whose label names it already. */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
   /** Id of the element that names the group. Used instead of the inherited `<FormField>` label when set. */
   'aria-labelledby'?: string;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
 }
 
 interface RadioGroupContextValue {
@@ -71,17 +71,20 @@ interface RadioGroupContextValue {
   onChange: (value: string) => void;
   disabled?: boolean;
   size: ControlSize;
+  invalid?: boolean;
 }
 
-const RadioGroupContext = createContext<RadioGroupContextValue | null>(null);
+const RadioGroupContext = /* @__PURE__ */ createContext<RadioGroupContextValue | null>(null);
 
-/**
- * @manifest Single-select radio control bound to Form context, data-driven or compositional
- * @manifestCategory Form Controls
- */
-export const RadioGroup: React.FC<RadioGroupProps> & {
-  Option: React.FC<{ value: string; label: ReactNode; disabled?: boolean; helperText?: ReactNode }>;
-} = ({
+/** Props for the `<RadioGroup.Option>` slot. */
+export interface RadioGroupOptionProps extends DataAttributes {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+  helperText?: ReactNode;
+}
+
+const RadioGroupRoot: React.FC<RadioGroupProps> = ({
   name: propName,
   value: externalValue,
   defaultValue,
@@ -93,15 +96,19 @@ export const RadioGroup: React.FC<RadioGroupProps> & {
   overrides,
   size = 'md',
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
   'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const fieldName = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const radioGroupVars = getSparseVariables(RadioGroupThemeSlice, { dotSize: size, ...overrides });
-  useInjectInteractionStyles();
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+  const { vars: radioGroupVars, groups: overriddenGroups } = useInstanceScopedOverrides(radioGroupGrouped, { dotSize: setTo({ step: size }), ...radioGroupGrouped.normalizePatch(overrides) });
 
   // See Select.tsx for why this matters: without it, a RadioGroup left at
   // its default (nothing selected) on first submit never gets marked
@@ -157,6 +164,9 @@ export const RadioGroup: React.FC<RadioGroupProps> & {
     }
     if (fieldName && formContext) {
       formContext.setFieldValue(fieldName, val);
+      // Like every other Form control (#880): without it a selection's
+      // validation error stayed hidden until submit.
+      formContext.setFieldTouched(fieldName, true);
     }
   };
 
@@ -170,42 +180,48 @@ export const RadioGroup: React.FC<RadioGroupProps> & {
         onChange: handleChange,
         disabled,
         size,
+        invalid: isError,
       }}
     >
       <BaseRadioGroup
+        {...pickDataAttributes(rest)}
         value={stringVal}
         onValueChange={v => handleChange(String(v))}
         disabled={disabled}
         className="ai-focus-ring"
+        aria-invalid={isError || undefined}
+        aria-describedby={describedBy}
         {...(ariaLabel ? { 'aria-label': ariaLabel } : { 'aria-labelledby': ariaLabelledBy ?? fieldCtx.labelId })}
         style={{
           display: 'flex',
           flexDirection: direction === 'horizontal' ? 'row' : 'column',
           gap: direction === 'horizontal'
-            ? 'var(--ai-radiogroup-gap-horizontal, 1.25rem)'
-            : 'var(--ai-radiogroup-gap-vertical, 0.625rem)',
-          outline: 'none',
+            ? 'var(--ai-radiogroup-gap-horizontal)'
+            : 'var(--ai-radiogroup-gap-vertical)',
           ...radioGroupVars,
         }}
       >
-        {options
-          ? options.map(opt => (
-              <RadioGroup.Option
-                key={opt.value}
-                value={opt.value}
-                label={opt.label}
-                disabled={opt.disabled || disabled}
-                helperText={opt.helperText}
-              />
-            ))
-          : children}
+        <InstanceOverrideScope sliceId={radioGroupGrouped.id} groups={overriddenGroups}>
+          {options
+            ? options.map(opt => (
+                <RadioGroup.Option
+                  key={opt.value}
+                  value={opt.value}
+                  label={opt.label}
+                  disabled={opt.disabled || disabled}
+                  helperText={opt.helperText}
+                />
+              ))
+            : children}
+        </InstanceOverrideScope>
       </BaseRadioGroup>
     </RadioGroupContext.Provider>
   );
 };
 
-RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => {
+const RadioGroupOption: React.FC<RadioGroupOptionProps> = ({ value, label, disabled: optionDisabled, helperText, ...rest }) => {
   const ctx = useContext(RadioGroupContext);
+  const separation = useSeparation();
   if (!ctx) {
     throw new Error('RadioGroup.Option must be used within a RadioGroup component');
   }
@@ -220,34 +236,34 @@ RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => 
         alignItems: 'flex-start',
         gap: '0.625rem',
         cursor: isDisabled ? 'not-allowed' : 'pointer',
-        opacity: isDisabled ? 0.6 : 1,
         userSelect: 'none',
       }}
     >
       <Radio.Root
+        {...pickDataAttributes(rest)}
         value={value}
         disabled={isDisabled}
         className="ai-focus-ring"
         style={{
-          all: 'unset',
-          width: 'var(--ai-radiogroup-dot-size, 1.125rem)',
-          height: 'var(--ai-radiogroup-dot-size, 1.125rem)',
-          borderRadius: '50%',
-          border: `0.125rem solid ${isChecked ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)'}`,
-          background: 'var(--ai-bg-surface, #ffffff)',
+          ...CONTROL_RESET,
+          width: 'var(--ai-radiogroup-dot-size)',
+          height: 'var(--ai-radiogroup-dot-size)',
+          ...cornerRadius('50%'),
+          border: `0.125rem solid ${ctx.invalid ? INVALID_COLOR : isChecked ? 'var(--ai-color-primary)' : controlBorderColor(separation, '#d1d5db')}`,
+          background: 'var(--ai-color-surface)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          // No inline transition -- .ai-focus-ring's own shared rule
-          // (interactionStyles.ts) already covers border-color and
-          // box-shadow and is !important, so this (like the `all: 'unset'`
-          // above) would be silently discarded outright, not just
-          // redundant (issue #411).
-          boxShadow: isChecked ? '0 0 0 0.125rem var(--ai-focus-ring, rgba(59, 130, 246, 0.2))' : 'none',
+          // No inline outline or transition -- .ai-focus-ring's own shared
+          // rule (interactionStyles.ts) declares both (issue #411).
+          boxShadow: isChecked ? '0 0 0 0.125rem var(--ai-color-focus-ring)' : 'none',
           marginTop: '0.125rem',
           flexShrink: 0,
           boxSizing: 'border-box',
           cursor: isDisabled ? 'not-allowed' : 'pointer',
+          // Dimmed with the label below, not the whole <label>: the helper
+          // text keeps full strength so it keeps its contrast (WCAG 1.4.3).
+          opacity: isDisabled ? 0.6 : 1,
         }}
       >
         <Radio.Indicator
@@ -261,10 +277,10 @@ RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => 
         >
           <div
             style={{
-              width: 'var(--ai-radiogroup-dot-inner-size, 0.5rem)',
-              height: 'var(--ai-radiogroup-dot-inner-size, 0.5rem)',
-              borderRadius: '50%',
-              background: 'var(--ai-color-primary, #3b82f6)',
+              width: 'var(--ai-radiogroup-dot-inner-size)',
+              height: 'var(--ai-radiogroup-dot-inner-size)',
+              ...cornerRadius('50%'),
+              background: 'var(--ai-color-primary)',
             }}
           />
         </Radio.Indicator>
@@ -275,7 +291,8 @@ RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => 
           style={{
             fontSize: CONTROL_FONT_SIZE_VAR[ctx.size],
             fontWeight: isChecked ? 'var(--ai-font-weight-semibold, 600)' : 'var(--ai-font-weight-normal, 400)',
-            color: 'var(--ai-text-primary, #111827)',
+            color: 'var(--ai-color-text)',
+            opacity: isDisabled ? 0.6 : 1,
           }}
         >
           {label}
@@ -284,7 +301,7 @@ RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => 
           <span
             style={{
               fontSize: '0.75rem',
-              color: 'var(--ai-text-secondary, #6b7280)',
+              color: 'var(--ai-color-text-muted)',
               marginTop: '0.125rem',
             }}
           >
@@ -295,3 +312,16 @@ RadioGroup.Option = ({ value, label, disabled: optionDisabled, helperText }) => 
     </label>
   );
 };
+
+/**
+ * @manifest Single-select radio control bound to Form context, data-driven or compositional
+ * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
+ */
+export const RadioGroup: React.FC<RadioGroupProps> & {
+  Option: React.FC<RadioGroupOptionProps>;
+} = /* @__PURE__ */ Object.assign(RadioGroupRoot, {
+  Option: RadioGroupOption,
+  displayName: 'RadioGroup',
+});

@@ -15,13 +15,27 @@ import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useOwnEmit } from '../../eventBus/useOwnEmit';
 import { AIErrorBoundary } from '../ErrorBoundary/AIErrorBoundary';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { isDevBuild } from '../../theme/safeProps';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceOverlay } from '../../theme/SurfaceContext';
+import { isDevBuild, type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { readCorners } from '../../theme/ruleReads';
 import { type SubthemeName } from '../../theme/subtheme';
 import { computeCornerSquaring, renderTriggerWithCornerSquaring, renderAnchorWithCornerSquaring, useActualPopoverSide, type PopoverSide } from '../../theme/connectedPopoverStyles';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
-import { PopupThemeSlice, type PopupSliceState } from './PopupSlice';
-import { ANCHORED_POP, OverlayCSP, triggerRenderProps, useOverlayAnimations, useOverlayLayer } from './baseui/overlayLayer';
+import { popupGrouped, defaultPopupState, type PopupSlicePatch } from './PopupSlice';
+import { resolveSize } from '../../theme/scale';
+
+// The border-mode width the slice default resolves to: the dropped edge's inline fallback. A function, not a constant:
+// reading the slice default at module scope would keep the slice (and its schema library) in every bundle.
+const popupEdgeWidth = () => resolveSize('thickness', defaultPopupState.border.step === 'none' ? 'md' : defaultPopupState.border.step, 0.5);
+import { ANCHORED_POP, OverlayAnimationSheet, OverlayCSP, triggerRenderProps, useAnchoredBoundary, useOverlayLayer } from './baseui/overlayLayer';
+
+// The popup renders as role="presentation" (a generic container, not a dialog),
+// so the trigger must not keep Base UI's own aria-haspopup="dialog". Base UI
+// merges the consumer's props after its own, so passing a value overrides it.
+// (Never pass undefined to a Base UI part: it would erase the part's value.)
+const POPUP_HASPOPUP = 'false';
 
 /** Determines which corner the popup content attaches to relative to the trigger. */
 export type PopupPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
@@ -32,7 +46,7 @@ export type PopupPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-
  * Automatically handles trigger anchoring, light dismiss, and corner squaring
  * between trigger and popup panel. Supports event bus control.
  */
-export interface PopupProps {
+export interface PopupProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /**
@@ -82,14 +96,15 @@ export interface PopupProps {
    */
   zIndex?: number;
   /** Per-instance overrides for shadow depth and border style. */
-  overrides?: Partial<PopupSliceState> & { subtheme?: SubthemeName };
+  overrides?: PopupSlicePatch & { subtheme?: SubthemeName };
 }
 
-/**
- * @manifest Anchored popover with light dismiss and corner-squaring to trigger
- * @manifestCategory Overlays
- */
-export const Popup: React.FC<PopupProps> & { Trigger: React.FC<{ children: ReactElement }> } = ({
+/** Props for the `<Popup.Trigger>` slot. */
+export interface PopupTriggerProps extends DataAttributes {
+  children: ReactElement;
+}
+
+const PopupRoot: React.FC<PopupProps> = ({
   id: propId,
   trigger,
   anchor,
@@ -99,6 +114,7 @@ export const Popup: React.FC<PopupProps> & { Trigger: React.FC<{ children: React
   onOpenChange,
   zIndex: zIndexProp,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'popup');
   if (isDevBuild() && !anchor && !trigger) {
@@ -107,9 +123,12 @@ export const Popup: React.FC<PopupProps> & { Trigger: React.FC<{ children: React
   if (isDevBuild() && anchor && trigger) {
     console.error('<Popup>: `trigger` and `anchor` are mutually exclusive -- `trigger` is ignored when `anchor` is given. Place a <Popup.Trigger> around the real clickable element inside `anchor`\'s own children instead.');
   }
-  const { vars: popupVars } = useSliceOverrides(PopupThemeSlice, overrides);
+  const { vars: popupVars, groups: overriddenGroups } = useInstanceScopedOverrides(popupGrouped, overrides);
+  // Surface mode (from React context, so the portal follows): level 2, no border.
+  // An instance `border` override is an explicit border choice: the popup keeps its line.
+  const surface = useSurfaceOverlay(overrides?.border !== undefined);
   const { container, zIndex } = useOverlayLayer('DROPDOWN', zIndexProp);
-  useOverlayAnimations('toolcrib-popup-animations-baseui', [{ className: 'ai-popup-content', ...ANCHORED_POP }]);
+  const boundary = useAnchoredBoundary();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
@@ -140,33 +159,42 @@ export const Popup: React.FC<PopupProps> & { Trigger: React.FC<{ children: React
 
   return (
     <OverlayCSP>
+      <OverlayAnimationSheet styleId="toolcrib-popup-animations-baseui" parts={[{ className: 'ai-popup-content', ...ANCHORED_POP }]} />
       <BasePopover.Root open={isOpen} onOpenChange={open => handleOpenChange(open)}>
-        {anchor ? renderedAnchor : renderedTrigger && <BasePopover.Trigger {...triggerRenderProps(renderedTrigger as ReactElement)} />}
+        {anchor ? renderedAnchor : renderedTrigger && <BasePopover.Trigger aria-haspopup={POPUP_HASPOPUP} {...triggerRenderProps(renderedTrigger as ReactElement)} />}
         <BasePopover.Portal container={container}>
-          <BasePopover.Positioner side={side} align={align} sideOffset={squaring.sideOffset} anchor={anchor ? anchorRef : undefined} style={{ zIndex }}>
+        <PortalBoundary instance={{ subtheme: overrides?.subtheme }}>
+          <BasePopover.Positioner {...boundary} side={side} align={align} sideOffset={squaring.sideOffset} anchor={anchor ? anchorRef : undefined} style={{ zIndex }}>
             {/* role="presentation": Popup is a generic non-modal container
                 (DatePicker's calendar, ThemeEditor's color picker, HoverCard,
                 Gallery), not an application dialog -- overriding the popup's
                 default role="dialog". */}
             <BasePopover.Popup
+              {...pickDataAttributes(rest)}
               ref={contentRef}
               role="presentation"
               className="ai-focus-ring ai-popup-content"
-              style={{
-                background: 'var(--ai-bg-surface, #ffffff)',
-                border: 'var(--ai-popup-border, 0.0625rem solid var(--ai-border, #e5e7eb))',
-                boxShadow: 'var(--ai-popup-shadow, 0 0.625rem 1.5625rem -0.3125rem rgba(0,0,0,0.15))',
-                padding: 'var(--ai-padding-lg, 0.75rem)',
+              data-ai-domain="surface"
+              {...surface.attrs}
+              style={readCorners({
+                background: surface.background ?? 'var(--ai-color-surface)',
+                border: surface.dropEdge ? `var(--ai-edge-width, ${popupEdgeWidth()}) solid var(--ai-color-border)` : 'var(--ai-popup-border)',
+                boxShadow: 'var(--ai-popup-shadow)',
+                padding: 'var(--ai-padding-lg)',
                 minWidth: '11.25rem',
-                outline: 'none',
                 contain: 'content',
                 ...squaring.popupCornerStyle,
                 ...popupVars,
-              }}
+              })}
             >
-              <AIErrorBoundary componentName="Popup">{children}</AIErrorBoundary>
+              <AIErrorBoundary componentName="Popup">
+                <InstanceOverrideScope sliceId={popupGrouped.id} groups={overriddenGroups}>
+                  {children}
+                </InstanceOverrideScope>
+              </AIErrorBoundary>
             </BasePopover.Popup>
           </BasePopover.Positioner>
+        </PortalBoundary>
         </BasePopover.Portal>
       </BasePopover.Root>
     </OverlayCSP>
@@ -179,6 +207,13 @@ export const Popup: React.FC<PopupProps> & { Trigger: React.FC<{ children: React
  * children. Base UI's Trigger reads the Popover context wherever it sits, and
  * render puts its props on the consumer's element directly.
  */
-const PopupTrigger: React.FC<{ children: ReactElement }> = ({ children }) => <BasePopover.Trigger {...triggerRenderProps(children)} />;
-PopupTrigger.displayName = 'Popup.Trigger';
-Popup.Trigger = PopupTrigger;
+const PopupTrigger: React.FC<PopupTriggerProps> = ({ children, ...rest }) => <BasePopover.Trigger {...pickDataAttributes(rest)} aria-haspopup={POPUP_HASPOPUP} {...triggerRenderProps(children)} />;
+
+/**
+ * @manifest Anchored popover with light dismiss and corner-squaring to trigger
+ * @manifestCategory Overlays
+ */
+export const Popup: React.FC<PopupProps> & { Trigger: React.FC<PopupTriggerProps> } = /* @__PURE__ */ Object.assign(PopupRoot, {
+  Trigger: /* @__PURE__ */ Object.assign(PopupTrigger, { displayName: 'Popup.Trigger' }),
+  displayName: 'Popup',
+});

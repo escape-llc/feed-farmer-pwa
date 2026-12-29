@@ -1,9 +1,10 @@
 'use client';
 
 import React, { type AriaAttributes, type CSSProperties, type ReactNode } from 'react';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { TEXT_MONO_FALLBACK } from '../Text/TextSlice';
-import { KbdThemeSlice, type KbdSliceState } from './KbdSlice';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { cornerRadius } from '../../theme/ruleReads';
+import { FONT_MONO_FALLBACK } from '../../theme/typography';
+import { kbdGrouped, type KbdSlicePatch } from './KbdSlice';
 
 /** @barrelExport */
 export type KbdSize = 'sm' | 'md';
@@ -24,14 +25,14 @@ export interface KbdProps extends AriaAttributes {
   /** @default 'md' */
   size?: KbdSize;
   /** Per-instance override for the key-cap appearance (`raised`/`flat`). */
-  overrides?: Partial<KbdSliceState>;
+  overrides?: KbdSlicePatch;
   id?: string;
   title?: string;
 }
 
 const FONT_SIZE: Record<KbdSize, string> = {
-  sm: 'var(--ai-text-size-xs, 0.75rem)',
-  md: 'var(--ai-text-size-sm, 0.8125rem)',
+  sm: 'var(--ai-text-size-xs)',
+  md: 'var(--ai-text-size-sm)',
 };
 
 function keyCapStyle(size: KbdSize): CSSProperties {
@@ -40,17 +41,17 @@ function keyCapStyle(size: KbdSize): CSSProperties {
     boxSizing: 'border-box',
     minWidth: '1.6em',
     padding: '0.0625rem 0.375rem',
-    fontFamily: `var(--ai-text-font-mono, ${TEXT_MONO_FALLBACK})`,
+    fontFamily: `var(--ai-font-mono, ${FONT_MONO_FALLBACK})`,
     fontSize: FONT_SIZE[size],
     lineHeight: 1.4,
     textAlign: 'center',
     whiteSpace: 'nowrap',
-    color: 'var(--ai-text-primary, #111827)',
-    background: 'var(--ai-bg-container, #f3f4f6)',
+    color: 'var(--ai-color-text)',
+    background: 'var(--ai-color-surface-container)',
     borderStyle: 'solid',
-    borderColor: 'var(--ai-border, #e5e7eb)',
-    borderWidth: '0.0625rem 0.0625rem var(--ai-kbd-border-bottom-width, 0.125rem)',
-    borderRadius: 'var(--ai-radius-sm, 0.25rem)',
+    borderColor: 'var(--ai-color-border)',
+    borderWidth: 'thin thin var(--ai-kbd-border-bottom-width, 0.125rem)',
+    ...cornerRadius('var(--ai-radius-sm)'),
   };
 }
 
@@ -59,9 +60,10 @@ function keyCapStyle(size: KbdSize): CSSProperties {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid A hand-styled `<kbd>` or `<span>` per call site for a shortcut hint
  * @manifestAntiPatternInstead `<Kbd>Esc</Kbd>`, or `<Kbd keys={['Ctrl', 'K']} />` for a combination
+ * @manifestAntiPatternDetect Raw `<kbd>` is covered by lint rule `prefer-toolcrib-component`; also grep for a `<span>` styled to look like a key cap near shortcut text and read each match
  */
-export const Kbd: React.FC<KbdProps> = ({ children, keys, size = 'md', overrides, ...props }) => {
-  const { vars } = useSliceOverrides(KbdThemeSlice, overrides);
+export const Kbd: React.FC<KbdProps> = /* @__PURE__ */ Object.assign(({ children, keys, size = 'md', overrides, ...props }: KbdProps) => {
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(kbdGrouped, overrides);
 
   if (keys && keys.length > 0) {
     // Outer <kbd> = the combination; each inner <kbd> = one key. Only the
@@ -70,7 +72,7 @@ export const Kbd: React.FC<KbdProps> = ({ children, keys, size = 'md', overrides
       <kbd {...props} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', font: 'inherit', ...vars }}>
         {keys.map((k, i) => (
           <React.Fragment key={`${k}-${i}`}>
-            {i > 0 && <span style={{ color: 'var(--ai-text-secondary, #6b7280)', fontSize: FONT_SIZE[size] }}>+</span>}
+            {i > 0 && <span style={{ color: 'var(--ai-color-text-muted)', fontSize: FONT_SIZE[size] }}>+</span>}
             <kbd style={keyCapStyle(size)}>{k}</kbd>
           </React.Fragment>
         ))}
@@ -80,9 +82,7 @@ export const Kbd: React.FC<KbdProps> = ({ children, keys, size = 'md', overrides
 
   return (
     <kbd {...props} style={{ ...keyCapStyle(size), ...vars }}>
-      {children}
+      <InstanceOverrideScope sliceId={kbdGrouped.id} groups={overriddenGroups}>{children}</InstanceOverrideScope>
     </kbd>
   );
-};
-
-Kbd.displayName = 'Kbd';
+}, { displayName: 'Kbd' });

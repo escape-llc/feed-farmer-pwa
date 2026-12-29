@@ -7,20 +7,23 @@ import { I18nProvider } from 'react-aria-components/I18nProvider';
 import { CalendarDate } from '@internationalized/date';
 import { useOptionalFormContext } from '../Form/FormContext';
 import { FieldContext } from '../Form/FieldContext';
+import { useFieldInvalid } from '../Form/useFieldInvalid';
+import { useFieldDescribedBy } from '../Form/useFieldDescribedBy';
 import { aiBus } from '../../eventBus/eventBus';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 import { Popup } from '../Overlay/Popup';
 import { Z_INDEX } from '../../theme/zIndex';
 import { Calendar } from './Calendar';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
-import { type DatePickerSliceState } from './DatePickerSlice';
+import { type DatePickerSlicePatch } from './DatePickerSlice';
 import { CONTROL_FONT_SIZE_VAR, type ControlSize } from '../../theme/controlSize';
 import { fieldGroupStyle, DateSegments, CalendarPopupTrigger } from './calendarParts';
 import { focusRingClassName } from './focusRing';
+import { useSeparation } from '../../theme/SurfaceContext';
 
 /** Props for the `<DatePicker>` field + calendar popover. */
-export interface DatePickerProps {
+export interface DatePickerProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Label rendered above the field. */
@@ -50,7 +53,7 @@ export interface DatePickerProps {
    */
   locale?: string;
   /** Per-instance override for the calendar popover's grid cell size. */
-  overrides?: Partial<DatePickerSliceState>;
+  overrides?: DatePickerSlicePatch;
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
   size?: ControlSize;
   /**
@@ -68,6 +71,10 @@ export interface DatePickerProps {
   'aria-label'?: string;
   /** Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set. */
   'aria-labelledby'?: string;
+  /** Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
   squareCorners?: SquareCornerOption;
 }
@@ -78,9 +85,10 @@ export interface DatePickerProps {
  * (only available *inside* `<DatePicker>`, not from the props this
  * component's caller has direct access to).
  */
-const DatePickerFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceState>; size: ControlSize; squareCorners?: SquareCornerOption }> = ({ overrides, size, squareCorners }) => {
+const DatePickerFieldAndCalendar: React.FC<{ overrides?: DatePickerSlicePatch; size: ControlSize; squareCorners?: SquareCornerOption }> = ({ overrides, size, squareCorners }) => {
   const state = useContext(DatePickerStateContext)!;
   const uiGroupSquareCorners = useUIGroupSquareCorners();
+  const separation = useSeparation();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
 
   // isOpen/onOpenChange are wired directly to DatePickerState, not Popup's
@@ -108,7 +116,7 @@ const DatePickerFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSlice
       anchor={
         // The ring goes on the bordered field, not the picker's root, which
         // is a full-width block: on the root it drew around the whole cell.
-        <Group className={focusRingClassName} style={fieldGroupStyle(size, cornerOverrides)}>
+        <Group className={focusRingClassName} style={fieldGroupStyle(size, cornerOverrides, state.isInvalid, separation)}>
           <DateSegments size={size} />
           <CalendarPopupTrigger />
         </Group>
@@ -117,6 +125,9 @@ const DatePickerFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSlice
       onOpenChange={open => state.setOpen(open)}
       zIndex={Z_INDEX.DROPDOWN}
     >
+      {/* The picker owns the field: no inherited name, so the popup
+          calendar never binds to the Form a second time. */}
+      <FieldContext.Provider value={{}}>
       <Calendar
         value={(state.dateValue as CalendarDate | null) ?? undefined}
         onChange={date => {
@@ -130,6 +141,7 @@ const DatePickerFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSlice
         overrides={overrides}
         size={size}
       />
+      </FieldContext.Provider>
     </Popup>
   );
 };
@@ -137,8 +149,11 @@ const DatePickerFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSlice
 /**
  * @manifest Date field + calendar popover, hosted in `<Popup>` (not React Aria's own popover), built on React Aria Components
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  * @manifestAntiPatternAvoid Hand-roll a date-field + calendar popover, or pass a raw JS `Date` into a custom date input
  * @manifestAntiPatternInstead Use `<DatePicker>` with an `@internationalized/date` `CalendarDate` value — timezone/DST/locale correctness is exactly what that dependency exists to guarantee
+ * @manifestAntiPatternDetect Grep for `<input type="date">` (also covered by lint rule `prefer-toolcrib-component`) and for a raw `Date` passed as a picker value; read each match
  */
 export const DatePicker: React.FC<DatePickerProps> = ({
   name: propName,
@@ -154,13 +169,26 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   size = 'md',
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   squareCorners,
+  ...rest
 }) => {
   const isDisabled = useFieldsetDisabled(isDisabledProp);
   const fieldCtx = useContext(FieldContext);
   const fieldName = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
-  useInjectInteractionStyles();
+  const registerField = formContext?.registerField;
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+
+  // Seeded like NumberField (#880): without it an untouched picker showed
+  // its defaultValue but submitted nothing, and submit never marked it
+  // touched, so a required error never showed either.
+  React.useEffect(() => {
+    if (fieldName && registerField) registerField(fieldName, defaultValue ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a seed is read once, like any default
+  }, [fieldName, registerField]);
 
   const formValue: CalendarDate | null | undefined =
     fieldName && formContext ? (formContext.values[fieldName] as CalendarDate | null | undefined) : undefined;
@@ -183,21 +211,26 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   return (
     <I18nProvider locale={locale}>
       <AriaDatePicker
+        {...pickDataAttributes(rest)}
         {...(isControlled ? { value: controlledValue ?? null } : { defaultValue: defaultValue ?? undefined })}
         onChange={handleChange}
         granularity="day"
         minValue={minValue}
         maxValue={maxValue}
         isDisabled={isDisabled}
+        isInvalid={isError || undefined}
+        aria-describedby={describedBy}
         shouldCloseOnSelect={false}
         aria-label={!label ? ariaLabel : undefined}
-        aria-labelledby={!label ? ariaLabelledBy : undefined}
+        // Inside a <FormField>: its label is htmlFor={name}, which the
+        // segmented input can't take, so name it by the label's id (#880).
+        aria-labelledby={!label ? ariaLabelledBy ?? (!ariaLabel ? fieldCtx.labelId : undefined) : undefined}
         // Dimmed like the other disabled controls; React Aria marks it
         // disabled but draws nothing for it.
         style={isDisabled ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}
       >
         {label && (
-          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-text-primary, #111827)' }}>
+          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-color-text)' }}>
             {label}
           </Label>
         )}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "toolcrib",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "description": "AI-consumable component manifest for React UI toolkit. All units are rem unless noted.",
   "themeSystem": {
     "colorSpace": "HSV",
@@ -10,7 +10,10 @@
       "analogous",
       "split-complementary",
       "triadic",
-      "tetradic"
+      "tetradic",
+      "protan-safe",
+      "deutan-safe",
+      "tritan-safe"
     ],
     "cssVariables": [
       "--ai-accordion-animation",
@@ -18,21 +21,19 @@
       "--ai-accordion-border-radius",
       "--ai-accordion-close-animation",
       "--ai-accordion-header-padding",
+      "--ai-accordion-hover-bg",
       "--ai-accordion-item-gap",
-      "--ai-active-transform",
       "--ai-alertdialog-backdrop-blur",
       "--ai-alertdialog-overlay-bg",
       "--ai-appshell-header-padding",
       "--ai-appshell-main-padding",
+      "--ai-appshell-sidebar-inset",
       "--ai-appshell-sidebar-padding",
+      "--ai-appshell-sidebar-padding-block",
       "--ai-appshell-sidebar-width",
       "--ai-arrow-bg",
       "--ai-arrow-border",
       "--ai-avatar-radius",
-      "--ai-bg-container",
-      "--ai-bg-primary",
-      "--ai-bg-surface",
-      "--ai-border",
       "--ai-breadcrumb-gap",
       "--ai-btn-bg",
       "--ai-button-font-weight",
@@ -41,7 +42,9 @@
       "--ai-card-header-bg",
       "--ai-card-header-border",
       "--ai-card-header-padding",
+      "--ai-card-inset",
       "--ai-card-padding",
+      "--ai-card-padding-block",
       "--ai-carousel-arrow-size",
       "--ai-carousel-dot-active-color",
       "--ai-carousel-dot-size",
@@ -59,30 +62,81 @@
       "--ai-chart-series-8",
       "--ai-chart-tooltip-shadow",
       "--ai-choice-separator",
-      "--ai-choice-separator-selected",
+      "--ai-choice-separator-width",
       "--ai-collapsible-content-padding",
       "--ai-collapsible-header-padding",
       "--ai-color-accent",
-      "--ai-color-accent-text",
+      "--ai-color-accent-selected",
       "--ai-color-base",
+      "--ai-color-bg",
+      "--ai-color-border",
+      "--ai-color-error",
+      "--ai-color-error-bg",
+      "--ai-color-error-border",
+      "--ai-color-error-text",
+      "--ai-color-focus-ring",
+      "--ai-color-hover-bg",
+      "--ai-color-info",
+      "--ai-color-info-bg",
+      "--ai-color-info-border",
+      "--ai-color-info-text",
+      "--ai-color-input-border",
+      "--ai-color-link",
+      "--ai-color-link-visited",
+      "--ai-color-on-accent",
+      "--ai-color-on-error",
+      "--ai-color-on-info",
       "--ai-color-on-primary",
+      "--ai-color-on-quaternary",
+      "--ai-color-on-secondary",
+      "--ai-color-on-success",
+      "--ai-color-on-surface-0",
+      "--ai-color-on-surface-0-muted",
+      "--ai-color-on-surface-1",
+      "--ai-color-on-surface-1-muted",
+      "--ai-color-on-surface-2",
+      "--ai-color-on-surface-2-muted",
+      "--ai-color-on-surface-3",
+      "--ai-color-on-surface-3-muted",
+      "--ai-color-on-warning",
+      "--ai-color-placeholder",
       "--ai-color-primary",
       "--ai-color-primary-readable",
-      "--ai-color-primary-text",
       "--ai-color-quaternary",
-      "--ai-color-quaternary-text",
+      "--ai-color-quaternary-selected",
+      "--ai-color-scrollbar-thumb",
+      "--ai-color-scrollbar-track",
       "--ai-color-secondary",
       "--ai-color-secondary-readable",
-      "--ai-color-secondary-text",
+      "--ai-color-secondary-selected",
+      "--ai-color-selected",
+      "--ai-color-success",
+      "--ai-color-success-bg",
+      "--ai-color-success-border",
+      "--ai-color-success-text",
+      "--ai-color-surface",
+      "--ai-color-surface-0",
+      "--ai-color-surface-1",
+      "--ai-color-surface-2",
+      "--ai-color-surface-3",
+      "--ai-color-surface-container",
+      "--ai-color-text",
+      "--ai-color-text-muted",
+      "--ai-color-warning",
+      "--ai-color-warning-bg",
+      "--ai-color-warning-border",
+      "--ai-color-warning-text",
       "--ai-combobox-input-padding",
       "--ai-combobox-item-padding",
       "--ai-commandpalette-item-padding",
       "--ai-commandpalette-max-list-height",
       "--ai-contextmenu-item-padding",
       "--ai-contextmenu-shadow",
-      "--ai-control-font-size-lg",
-      "--ai-control-font-size-md",
-      "--ai-control-font-size-sm",
+      "--ai-corner-bl",
+      "--ai-corner-br",
+      "--ai-corner-tl",
+      "--ai-corner-tr",
+      "--ai-datatable-stale-opacity",
       "--ai-datepicker-cell-size",
       "--ai-datepicker-popover-padding",
       "--ai-drawer-backdrop-blur",
@@ -90,14 +144,30 @@
       "--ai-drawer-easing",
       "--ai-drawer-header-border-radius",
       "--ai-drawer-header-margin",
+      "--ai-drawer-height",
       "--ai-drawer-width",
       "--ai-dropdownmenu-item-padding",
       "--ai-dropdownmenu-shadow",
+      "--ai-duration-fast",
+      "--ai-duration-loop-shimmer",
+      "--ai-duration-loop-spin",
+      "--ai-duration-normal",
+      "--ai-duration-slow",
+      "--ai-easing",
+      "--ai-easing-emphasized",
+      "--ai-edge-width",
       "--ai-fileupload-dropzone-padding",
-      "--ai-focus-ring",
-      "--ai-focus-ring-offset",
-      "--ai-focus-ring-width",
-      "--ai-font-family",
+      "--ai-font-mono",
+      "--ai-font-sans",
+      "--ai-font-size-base",
+      "--ai-font-size-control-lg",
+      "--ai-font-size-control-md",
+      "--ai-font-size-control-sm",
+      "--ai-font-size-lg",
+      "--ai-font-size-md",
+      "--ai-font-size-sm",
+      "--ai-font-size-xl",
+      "--ai-font-size-xs",
       "--ai-font-weight-black",
       "--ai-font-weight-bold",
       "--ai-font-weight-medium",
@@ -105,10 +175,9 @@
       "--ai-font-weight-semibold",
       "--ai-gallery-thumbnail-aspect-ratio",
       "--ai-gap-sm",
-      "--ai-hover-shadow",
-      "--ai-hover-transform",
       "--ai-hovercard-border",
       "--ai-hovercard-shadow",
+      "--ai-hue-base",
       "--ai-input-border-width",
       "--ai-input-padding",
       "--ai-kbd-border-bottom-width",
@@ -119,25 +188,35 @@
       "--ai-layout-border-top-left-radius",
       "--ai-layout-border-top-right-radius",
       "--ai-line-height",
-      "--ai-link-color",
-      "--ai-link-visited-color",
       "--ai-living-color-duration",
       "--ai-living-color-easing",
+      "--ai-lum-error-bg",
+      "--ai-lum-info-bg",
+      "--ai-lum-success-bg",
+      "--ai-lum-surface-0",
+      "--ai-lum-surface-1",
+      "--ai-lum-surface-2",
+      "--ai-lum-surface-3",
+      "--ai-lum-surface-container",
+      "--ai-lum-warning-bg",
       "--ai-margin-gap",
       "--ai-margin-lg",
       "--ai-margin-md",
       "--ai-margin-sm",
       "--ai-margin-xl",
       "--ai-margin-xs",
-      "--ai-master-font-size",
       "--ai-menu-item-highlight-amount",
       "--ai-modal-backdrop-blur",
+      "--ai-modal-nested-scale-step",
       "--ai-modal-overlay-bg",
+      "--ai-motion-on",
       "--ai-padding-lg",
       "--ai-padding-md",
       "--ai-padding-sm",
       "--ai-padding-xl",
       "--ai-padding-xs",
+      "--ai-paint-bg",
+      "--ai-paint-color",
       "--ai-popup-border",
       "--ai-popup-shadow",
       "--ai-progress-radius",
@@ -152,40 +231,34 @@
       "--ai-radius-xl",
       "--ai-rating-gap",
       "--ai-rating-icon-size",
+      "--ai-scale",
+      "--ai-scrollarea-fade-size",
       "--ai-scrollarea-thumb-size",
-      "--ai-scrollbar-thumb",
-      "--ai-scrollbar-track",
       "--ai-select-item-padding",
       "--ai-select-trigger-padding",
       "--ai-separator-thickness",
+      "--ai-shadow-hover",
       "--ai-shadow-lg",
       "--ai-shadow-md",
       "--ai-shadow-sm",
       "--ai-sidebar-item-gap",
+      "--ai-slider-detents",
+      "--ai-slider-thumb-face",
+      "--ai-slider-thumb-face-vertical",
+      "--ai-slider-thumb-height",
+      "--ai-slider-thumb-radius",
       "--ai-slider-thumb-size",
+      "--ai-slider-thumb-width",
       "--ai-slider-track-height",
+      "--ai-space-x-ratio",
+      "--ai-stepper-enter-backward",
+      "--ai-stepper-enter-forward",
       "--ai-stepper-font-size",
       "--ai-stepper-indicator-size",
-      "--ai-subtheme-error",
-      "--ai-subtheme-error-bg",
-      "--ai-subtheme-error-border",
-      "--ai-subtheme-error-on-main",
-      "--ai-subtheme-error-text",
-      "--ai-subtheme-info",
-      "--ai-subtheme-info-bg",
-      "--ai-subtheme-info-border",
-      "--ai-subtheme-info-on-main",
-      "--ai-subtheme-info-text",
-      "--ai-subtheme-success",
-      "--ai-subtheme-success-bg",
-      "--ai-subtheme-success-border",
-      "--ai-subtheme-success-on-main",
-      "--ai-subtheme-success-text",
-      "--ai-subtheme-warning",
-      "--ai-subtheme-warning-bg",
-      "--ai-subtheme-warning-border",
-      "--ai-subtheme-warning-on-main",
-      "--ai-subtheme-warning-text",
+      "--ai-surface-gain",
+      "--ai-surface-inset",
+      "--ai-surface-pad-end",
+      "--ai-surface-pad-inline",
       "--ai-tab-active-bg",
       "--ai-tab-active-border",
       "--ai-tab-active-color",
@@ -198,12 +271,11 @@
       "--ai-tab-panel-animation",
       "--ai-table-border",
       "--ai-table-cell-padding",
+      "--ai-table-column-border",
       "--ai-table-header-padding",
+      "--ai-table-row-border",
       "--ai-table-row-height",
       "--ai-table-stripe-bg",
-      "--ai-text-font-mono",
-      "--ai-text-primary",
-      "--ai-text-secondary",
       "--ai-text-size-lg",
       "--ai-text-size-md",
       "--ai-text-size-sm",
@@ -211,10 +283,7 @@
       "--ai-text-size-xs",
       "--ai-theme-transition-properties",
       "--ai-toast-accent-width",
-      "--ai-toast-exit-duration",
       "--ai-toast-shadow",
-      "--ai-toast-stack-duration",
-      "--ai-toast-swipe-exit-duration",
       "--ai-toggle-gap",
       "--ai-toggle-padding",
       "--ai-togglecontrol-checkbox-size",
@@ -229,19 +298,23 @@
       "--ai-tooltip-color",
       "--ai-tooltip-font-size",
       "--ai-tooltip-padding",
-      "--ai-transition-duration-fast",
-      "--ai-transition-duration-normal",
-      "--ai-transition-duration-slow",
-      "--ai-transition-easing",
-      "--ai-transition-fast",
-      "--ai-transition-normal",
-      "--ai-transition-slow",
+      "--ai-transform-active",
+      "--ai-transform-hover",
       "--ai-tree-indent",
       "--ai-tree-item-gap",
       "--ai-uigroup-overlap",
+      "--ai-unit-alpha",
+      "--ai-unit-extent",
+      "--ai-unit-extent-block",
+      "--ai-unit-space",
       "--ai-viewer-caption-bg",
       "--ai-viewer-caption-color",
-      "--ai-viewer-nav-button-size"
+      "--ai-viewer-nav-button-size",
+      "--ai-viewport-inset-bottom",
+      "--ai-viewport-inset-left",
+      "--ai-viewport-inset-right",
+      "--ai-viewport-inset-top",
+      "--ai-vumeter-thickness"
     ],
     "slices": [
       {
@@ -310,7 +383,7 @@
       },
       {
         "id": "slider",
-        "name": "🎚️ Slider Track & Thumb Size"
+        "name": "🎚️ Slider Track & Thumb"
       },
       {
         "id": "modal",
@@ -346,7 +419,7 @@
       },
       {
         "id": "avatar",
-        "name": "🖼️ Avatar Shape"
+        "name": "🖼️ Avatar Radius"
       },
       {
         "id": "toggle",
@@ -371,6 +444,10 @@
       {
         "id": "typography",
         "name": "🔤 Typography (Font Family, Size & Line Height)"
+      },
+      {
+        "id": "viewport",
+        "name": "🖥️ Viewport (Title Bar & Safe Areas)"
       },
       {
         "id": "tree",
@@ -447,6 +524,1098 @@
       {
         "id": "kbd",
         "name": "⌨️ Keyboard Key Appearance"
+      },
+      {
+        "id": "vumeter",
+        "name": "🎚️ VU Meter Thickness"
+      }
+    ],
+    "tokens": [
+      {
+        "name": "--ai-padding-xs",
+        "kind": "length",
+        "slice": "padding",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-padding-sm",
+        "kind": "length",
+        "slice": "padding",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-padding-md",
+        "kind": "length",
+        "slice": "padding",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-padding-lg",
+        "kind": "length",
+        "slice": "padding",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-padding-xl",
+        "kind": "length",
+        "slice": "padding",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-xs",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-sm",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-md",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-lg",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-xl",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-margin-gap",
+        "kind": "length",
+        "slice": "margin",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-radius-sm",
+        "kind": "length",
+        "slice": "radius",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-radius-md",
+        "kind": "length",
+        "slice": "radius",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-radius-lg",
+        "kind": "length",
+        "slice": "radius",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-radius-xl",
+        "kind": "length",
+        "slice": "radius",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-radius-full",
+        "kind": "length",
+        "slice": "radius",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-shadow-sm",
+        "kind": "shadow",
+        "slice": "shadow",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-shadow-md",
+        "kind": "shadow",
+        "slice": "shadow",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-shadow-lg",
+        "kind": "shadow",
+        "slice": "shadow",
+        "group": "mode"
+      },
+      {
+        "name": "--ai-table-cell-padding",
+        "kind": "length",
+        "slice": "table",
+        "group": "density"
+      },
+      {
+        "name": "--ai-table-header-padding",
+        "kind": "length",
+        "slice": "table",
+        "group": "density"
+      },
+      {
+        "name": "--ai-table-row-height",
+        "kind": "length",
+        "slice": "table",
+        "group": "density"
+      },
+      {
+        "name": "--ai-table-row-border",
+        "kind": "border",
+        "slice": "table",
+        "group": "rowLines"
+      },
+      {
+        "name": "--ai-table-column-border",
+        "kind": "border",
+        "slice": "table",
+        "group": "columnLines"
+      },
+      {
+        "name": "--ai-table-stripe-bg",
+        "kind": "color",
+        "slice": "table",
+        "group": "stripes"
+      },
+      {
+        "name": "--ai-duration-fast",
+        "kind": "time",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-duration-normal",
+        "kind": "time",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-duration-slow",
+        "kind": "time",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-easing",
+        "kind": "easing",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-easing-emphasized",
+        "kind": "easing",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-transform-hover",
+        "kind": "other",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-transform-active",
+        "kind": "other",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-shadow-hover",
+        "kind": "other",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-motion-on",
+        "kind": "ratio",
+        "slice": "animation",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-duration-loop-spin",
+        "kind": "time",
+        "slice": "animation",
+        "group": "loop"
+      },
+      {
+        "name": "--ai-duration-loop-shimmer",
+        "kind": "time",
+        "slice": "animation",
+        "group": "loop"
+      },
+      {
+        "name": "--ai-theme-transition-properties",
+        "kind": "other",
+        "slice": "animation",
+        "group": "transitionProperties"
+      },
+      {
+        "name": "--ai-tab-padding",
+        "kind": "length",
+        "slice": "tab",
+        "group": "size"
+      },
+      {
+        "name": "--ai-tab-font-size",
+        "kind": "length",
+        "slice": "tab",
+        "group": "size"
+      },
+      {
+        "name": "--ai-tab-active-bg",
+        "kind": "color",
+        "slice": "tab",
+        "group": "active"
+      },
+      {
+        "name": "--ai-tab-active-border",
+        "kind": "border",
+        "slice": "tab",
+        "group": "active"
+      },
+      {
+        "name": "--ai-tab-active-color",
+        "kind": "color",
+        "slice": "tab",
+        "group": "active"
+      },
+      {
+        "name": "--ai-tab-border-radius",
+        "kind": "length",
+        "slice": "tab",
+        "group": "active"
+      },
+      {
+        "name": "--ai-tab-inactive-color",
+        "kind": "color",
+        "slice": "tab",
+        "group": "inactive"
+      },
+      {
+        "name": "--ai-tab-panel-animation",
+        "kind": "other",
+        "slice": "tab",
+        "group": "panel"
+      },
+      {
+        "name": "--ai-drawer-width",
+        "kind": "length",
+        "slice": "drawer",
+        "group": "size"
+      },
+      {
+        "name": "--ai-drawer-height",
+        "kind": "length",
+        "slice": "drawer",
+        "group": "size"
+      },
+      {
+        "name": "--ai-drawer-backdrop-blur",
+        "kind": "length",
+        "slice": "drawer",
+        "group": "backdrop"
+      },
+      {
+        "name": "--ai-drawer-header-border-radius",
+        "kind": "length",
+        "slice": "drawer",
+        "group": "header"
+      },
+      {
+        "name": "--ai-drawer-header-margin",
+        "kind": "length",
+        "slice": "drawer",
+        "group": "header"
+      },
+      {
+        "name": "--ai-drawer-duration",
+        "kind": "other",
+        "slice": "drawer",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-drawer-easing",
+        "kind": "other",
+        "slice": "drawer",
+        "group": "motion"
+      },
+      {
+        "name": "--ai-accordion-header-padding",
+        "kind": "length",
+        "slice": "accordion",
+        "group": "headerPadding"
+      },
+      {
+        "name": "--ai-accordion-item-gap",
+        "kind": "length",
+        "slice": "accordion",
+        "group": "itemGap"
+      },
+      {
+        "name": "--ai-accordion-border",
+        "kind": "border",
+        "slice": "accordion",
+        "group": "frame"
+      },
+      {
+        "name": "--ai-accordion-border-radius",
+        "kind": "length",
+        "slice": "accordion",
+        "group": "frame"
+      },
+      {
+        "name": "--ai-accordion-animation",
+        "kind": "other",
+        "slice": "accordion",
+        "group": "panel"
+      },
+      {
+        "name": "--ai-accordion-close-animation",
+        "kind": "other",
+        "slice": "accordion",
+        "group": "panel"
+      },
+      {
+        "name": "--ai-card-padding",
+        "kind": "length",
+        "slice": "card",
+        "group": "spacing"
+      },
+      {
+        "name": "--ai-card-header-padding",
+        "kind": "length",
+        "slice": "card",
+        "group": "spacing"
+      },
+      {
+        "name": "--ai-card-padding-block",
+        "kind": "length",
+        "slice": "card",
+        "group": "spacing"
+      },
+      {
+        "name": "--ai-card-inset",
+        "kind": "length",
+        "slice": "card",
+        "group": "spacing"
+      },
+      {
+        "name": "--ai-card-header-bg",
+        "kind": "color",
+        "slice": "card",
+        "group": "headerPaint"
+      },
+      {
+        "name": "--ai-card-header-border",
+        "kind": "border",
+        "slice": "card",
+        "group": "headerEdge"
+      },
+      {
+        "name": "--ai-tooltip-bg",
+        "kind": "color",
+        "slice": "tooltip",
+        "group": "theme"
+      },
+      {
+        "name": "--ai-tooltip-color",
+        "kind": "color",
+        "slice": "tooltip",
+        "group": "theme"
+      },
+      {
+        "name": "--ai-tooltip-padding",
+        "kind": "length",
+        "slice": "tooltip",
+        "group": "size"
+      },
+      {
+        "name": "--ai-tooltip-font-size",
+        "kind": "length",
+        "slice": "tooltip",
+        "group": "size"
+      },
+      {
+        "name": "--ai-tooltip-border-radius",
+        "kind": "length",
+        "slice": "tooltip",
+        "group": "corner"
+      },
+      {
+        "name": "--ai-button-font-weight",
+        "kind": "other",
+        "slice": "button",
+        "group": "weight"
+      },
+      {
+        "name": "--ai-button-icon-gap",
+        "kind": "length",
+        "slice": "button",
+        "group": "iconGap"
+      },
+      {
+        "name": "--ai-input-padding",
+        "kind": "length",
+        "slice": "input",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-input-border-width",
+        "kind": "length",
+        "slice": "input",
+        "group": "borderWidth"
+      },
+      {
+        "name": "--ai-togglecontrol-checkbox-size",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-togglecontrol-switch-width",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-togglecontrol-switch-height",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-togglecontrol-switch-thumb-size",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-togglecontrol-switch-thumb-inset",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-togglecontrol-switch-thumb-travel",
+        "kind": "length",
+        "slice": "togglecontrol",
+        "group": "size"
+      },
+      {
+        "name": "--ai-select-trigger-padding",
+        "kind": "length",
+        "slice": "select",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-select-item-padding",
+        "kind": "length",
+        "slice": "select",
+        "group": "item"
+      },
+      {
+        "name": "--ai-radiogroup-gap-horizontal",
+        "kind": "length",
+        "slice": "radiogroup",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-radiogroup-gap-vertical",
+        "kind": "length",
+        "slice": "radiogroup",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-radiogroup-dot-size",
+        "kind": "length",
+        "slice": "radiogroup",
+        "group": "dotSize"
+      },
+      {
+        "name": "--ai-radiogroup-dot-inner-size",
+        "kind": "length",
+        "slice": "radiogroup",
+        "group": "dotSize"
+      },
+      {
+        "name": "--ai-slider-track-height",
+        "kind": "length",
+        "slice": "slider",
+        "group": "trackHeight"
+      },
+      {
+        "name": "--ai-slider-thumb-face",
+        "kind": "other",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-thumb-face-vertical",
+        "kind": "other",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-thumb-height",
+        "kind": "length",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-thumb-radius",
+        "kind": "length",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-thumb-size",
+        "kind": "length",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-thumb-width",
+        "kind": "length",
+        "slice": "slider",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-slider-detents",
+        "kind": "color",
+        "slice": "slider",
+        "group": "detents"
+      },
+      {
+        "name": "--ai-modal-backdrop-blur",
+        "kind": "length",
+        "slice": "modal",
+        "group": "backdrop"
+      },
+      {
+        "name": "--ai-modal-overlay-bg",
+        "kind": "color",
+        "slice": "modal",
+        "group": "overlay"
+      },
+      {
+        "name": "--ai-modal-nested-scale-step",
+        "kind": "ratio",
+        "slice": "modal",
+        "group": "recede"
+      },
+      {
+        "name": "--ai-alertdialog-backdrop-blur",
+        "kind": "length",
+        "slice": "alertdialog",
+        "group": "backdrop"
+      },
+      {
+        "name": "--ai-alertdialog-overlay-bg",
+        "kind": "color",
+        "slice": "alertdialog",
+        "group": "overlay"
+      },
+      {
+        "name": "--ai-popup-shadow",
+        "kind": "shadow",
+        "slice": "popup",
+        "group": "shadow"
+      },
+      {
+        "name": "--ai-popup-border",
+        "kind": "border",
+        "slice": "popup",
+        "group": "border"
+      },
+      {
+        "name": "--ai-toast-shadow",
+        "kind": "shadow",
+        "slice": "toast",
+        "group": "shadow"
+      },
+      {
+        "name": "--ai-toast-accent-width",
+        "kind": "length",
+        "slice": "toast",
+        "group": "accent"
+      },
+      {
+        "name": "--ai-dropdownmenu-shadow",
+        "kind": "shadow",
+        "slice": "dropdownmenu",
+        "group": "shadow"
+      },
+      {
+        "name": "--ai-dropdownmenu-item-padding",
+        "kind": "length",
+        "slice": "dropdownmenu",
+        "group": "item"
+      },
+      {
+        "name": "--ai-contextmenu-shadow",
+        "kind": "shadow",
+        "slice": "contextmenu",
+        "group": "shadow"
+      },
+      {
+        "name": "--ai-contextmenu-item-padding",
+        "kind": "length",
+        "slice": "contextmenu",
+        "group": "item"
+      },
+      {
+        "name": "--ai-progress-radius",
+        "kind": "length",
+        "slice": "progress",
+        "group": "corner"
+      },
+      {
+        "name": "--ai-separator-thickness",
+        "kind": "length",
+        "slice": "separator",
+        "group": "thickness"
+      },
+      {
+        "name": "--ai-avatar-radius",
+        "kind": "length",
+        "slice": "avatar",
+        "group": "corner"
+      },
+      {
+        "name": "--ai-toggle-padding",
+        "kind": "length",
+        "slice": "toggle",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-toggle-gap",
+        "kind": "length",
+        "slice": "toggle",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-collapsible-header-padding",
+        "kind": "length",
+        "slice": "collapsible",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-collapsible-content-padding",
+        "kind": "length",
+        "slice": "collapsible",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-uigroup-overlap",
+        "kind": "length",
+        "slice": "uigroup",
+        "group": "overlap"
+      },
+      {
+        "name": "--ai-toolbar-slot-gap",
+        "kind": "length",
+        "slice": "toolbar",
+        "group": "slotGap"
+      },
+      {
+        "name": "--ai-appshell-header-padding",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-appshell-main-padding",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-appshell-sidebar-padding",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-appshell-sidebar-padding-block",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-appshell-sidebar-inset",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-appshell-sidebar-width",
+        "kind": "length",
+        "slice": "appshell",
+        "group": "density"
+      },
+      {
+        "name": "--ai-font-sans",
+        "kind": "other",
+        "slice": "typography",
+        "group": "fontFamily"
+      },
+      {
+        "name": "--ai-font-mono",
+        "kind": "other",
+        "slice": "typography",
+        "group": "monoFamily"
+      },
+      {
+        "name": "--ai-font-size-base",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-control-sm",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-control-md",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-control-lg",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-xs",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-sm",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-md",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-lg",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-font-size-xl",
+        "kind": "length",
+        "slice": "typography",
+        "group": "masterFontSize"
+      },
+      {
+        "name": "--ai-line-height",
+        "kind": "ratio",
+        "slice": "typography",
+        "group": "baseLineHeight"
+      },
+      {
+        "name": "--ai-viewport-inset-bottom",
+        "kind": "length",
+        "slice": "viewport",
+        "group": "inset"
+      },
+      {
+        "name": "--ai-viewport-inset-left",
+        "kind": "length",
+        "slice": "viewport",
+        "group": "inset"
+      },
+      {
+        "name": "--ai-viewport-inset-right",
+        "kind": "length",
+        "slice": "viewport",
+        "group": "inset"
+      },
+      {
+        "name": "--ai-viewport-inset-top",
+        "kind": "length",
+        "slice": "viewport",
+        "group": "inset"
+      },
+      {
+        "name": "--ai-tree-indent",
+        "kind": "length",
+        "slice": "tree",
+        "group": "indent"
+      },
+      {
+        "name": "--ai-tree-item-gap",
+        "kind": "length",
+        "slice": "tree",
+        "group": "itemGap"
+      },
+      {
+        "name": "--ai-rating-icon-size",
+        "kind": "length",
+        "slice": "rating",
+        "group": "iconSize"
+      },
+      {
+        "name": "--ai-rating-gap",
+        "kind": "length",
+        "slice": "rating",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-sidebar-item-gap",
+        "kind": "length",
+        "slice": "sidebar",
+        "group": "itemGap"
+      },
+      {
+        "name": "--ai-stepper-indicator-size",
+        "kind": "length",
+        "slice": "stepper",
+        "group": "size"
+      },
+      {
+        "name": "--ai-stepper-font-size",
+        "kind": "length",
+        "slice": "stepper",
+        "group": "size"
+      },
+      {
+        "name": "--ai-stepper-enter-forward",
+        "kind": "other",
+        "slice": "stepper",
+        "group": "transition"
+      },
+      {
+        "name": "--ai-stepper-enter-backward",
+        "kind": "other",
+        "slice": "stepper",
+        "group": "transition"
+      },
+      {
+        "name": "--ai-datepicker-cell-size",
+        "kind": "length",
+        "slice": "datepicker",
+        "group": "cell"
+      },
+      {
+        "name": "--ai-datepicker-popover-padding",
+        "kind": "length",
+        "slice": "datepicker",
+        "group": "cell"
+      },
+      {
+        "name": "--ai-breadcrumb-gap",
+        "kind": "length",
+        "slice": "breadcrumb",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-carousel-arrow-size",
+        "kind": "length",
+        "slice": "carousel",
+        "group": "arrow"
+      },
+      {
+        "name": "--ai-carousel-dot-size",
+        "kind": "length",
+        "slice": "carousel",
+        "group": "dot"
+      },
+      {
+        "name": "--ai-carousel-slide-gap",
+        "kind": "length",
+        "slice": "carousel",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-carousel-dot-active-color",
+        "kind": "color",
+        "slice": "carousel",
+        "group": "dotActive"
+      },
+      {
+        "name": "--ai-combobox-input-padding",
+        "kind": "length",
+        "slice": "combobox",
+        "group": "padding"
+      },
+      {
+        "name": "--ai-combobox-item-padding",
+        "kind": "length",
+        "slice": "combobox",
+        "group": "item"
+      },
+      {
+        "name": "--ai-commandpalette-item-padding",
+        "kind": "length",
+        "slice": "commandpalette",
+        "group": "item"
+      },
+      {
+        "name": "--ai-commandpalette-max-list-height",
+        "kind": "length",
+        "slice": "commandpalette",
+        "group": "list"
+      },
+      {
+        "name": "--ai-fileupload-dropzone-padding",
+        "kind": "length",
+        "slice": "fileUpload",
+        "group": "density"
+      },
+      {
+        "name": "--ai-gallery-thumbnail-aspect-ratio",
+        "kind": "other",
+        "slice": "gallery",
+        "group": "thumbnail"
+      },
+      {
+        "name": "--ai-hovercard-shadow",
+        "kind": "shadow",
+        "slice": "hoverCard",
+        "group": "shadow"
+      },
+      {
+        "name": "--ai-hovercard-border",
+        "kind": "border",
+        "slice": "hoverCard",
+        "group": "border"
+      },
+      {
+        "name": "--ai-label-weight",
+        "kind": "other",
+        "slice": "label",
+        "group": "weight"
+      },
+      {
+        "name": "--ai-label-gap",
+        "kind": "length",
+        "slice": "label",
+        "group": "gap"
+      },
+      {
+        "name": "--ai-scrollarea-thumb-size",
+        "kind": "length",
+        "slice": "scrollArea",
+        "group": "thumb"
+      },
+      {
+        "name": "--ai-scrollarea-fade-size",
+        "kind": "length",
+        "slice": "scrollArea",
+        "group": "fade"
+      },
+      {
+        "name": "--ai-viewer-nav-button-size",
+        "kind": "length",
+        "slice": "viewer",
+        "group": "navButtonSize"
+      },
+      {
+        "name": "--ai-viewer-caption-bg",
+        "kind": "color",
+        "slice": "viewer",
+        "group": "captionStyle"
+      },
+      {
+        "name": "--ai-viewer-caption-color",
+        "kind": "color",
+        "slice": "viewer",
+        "group": "captionStyle"
+      },
+      {
+        "name": "--ai-chart-grid-opacity",
+        "kind": "alpha",
+        "slice": "chart",
+        "group": "grid"
+      },
+      {
+        "name": "--ai-chart-tooltip-shadow",
+        "kind": "shadow",
+        "slice": "chart",
+        "group": "tooltip"
+      },
+      {
+        "name": "--ai-chart-hover-brightness",
+        "kind": "ratio",
+        "slice": "chart",
+        "group": "hover"
+      },
+      {
+        "name": "--ai-chart-hover-ring-width",
+        "kind": "length",
+        "slice": "chart",
+        "group": "hover"
+      },
+      {
+        "name": "--ai-living-color-duration",
+        "kind": "time",
+        "slice": "livingColor",
+        "group": "loop"
+      },
+      {
+        "name": "--ai-living-color-easing",
+        "kind": "easing",
+        "slice": "livingColor",
+        "group": "loop"
+      },
+      {
+        "name": "--ai-text-size-xs",
+        "kind": "length",
+        "slice": "text",
+        "group": "scale"
+      },
+      {
+        "name": "--ai-text-size-sm",
+        "kind": "length",
+        "slice": "text",
+        "group": "scale"
+      },
+      {
+        "name": "--ai-text-size-md",
+        "kind": "length",
+        "slice": "text",
+        "group": "scale"
+      },
+      {
+        "name": "--ai-text-size-lg",
+        "kind": "length",
+        "slice": "text",
+        "group": "scale"
+      },
+      {
+        "name": "--ai-text-size-xl",
+        "kind": "length",
+        "slice": "text",
+        "group": "scale"
+      },
+      {
+        "name": "--ai-kbd-border-bottom-width",
+        "kind": "length",
+        "slice": "kbd",
+        "group": "bottomEdge"
+      },
+      {
+        "name": "--ai-vumeter-thickness",
+        "kind": "ratio",
+        "slice": "vumeter",
+        "group": "thickness"
       }
     ]
   },
@@ -474,7 +1643,7 @@
       },
       {
         "name": "element:intersected",
-        "payload": "{ id?: string; target: HTMLElement; isIntersecting: boolean; ratio: number }"
+        "payload": "{ id?: string; target: HTMLElement; isIntersecting: boolean; ratio: number; intersectionSet?: string }"
       },
       {
         "name": "element:mutated",
@@ -559,6 +1728,14 @@
       {
         "name": "toast:action_clicked",
         "payload": "{ id: string; actionLabel: string; message?: string }"
+      },
+      {
+        "name": "clipboard:copied",
+        "payload": "{ id?: string; length: number }"
+      },
+      {
+        "name": "clipboard:failed",
+        "payload": "{ id?: string; reason: string }"
       },
       {
         "name": "error:boundary",
@@ -754,7 +1931,7 @@
       },
       {
         "name": "datatable:density_changed",
-        "payload": "{ id?: string; density: 'compact' | 'normal' | 'spacious' }"
+        "payload": "{ id?: string; density: 'xs' | 'sm' | 'md' | 'lg' | 'xl' }"
       },
       {
         "name": "datatable:end_reached",
@@ -763,6 +1940,14 @@
       {
         "name": "datatable:exported",
         "payload": "{ id?: string; rowCount: number }"
+      },
+      {
+        "name": "datatable:refresh",
+        "payload": "{ id: string }"
+      },
+      {
+        "name": "datatable:load_error",
+        "payload": "{ id: string; message: string }"
       },
       {
         "name": "datatable:columns_changed",
@@ -869,6 +2054,33 @@
       }
     ]
   },
+  "guarantees": {
+    "form-contract": {
+      "summary": "Binds to its `<Form>` with no glue, and meets every Form-contract check",
+      "enforcedBy": "src/__tests__/formControlContract.test.tsx",
+      "checks": [
+        "registers its starting value",
+        "writes an interaction into the Form",
+        "marks itself touched on change, so its error shows before submit",
+        "is named by the FormField label",
+        "returns to its starting value on resetForm",
+        "shows its starting state again after resetForm",
+        "clears its error on resetForm",
+        "shows and submits a Form initialValue like the same value entered by hand",
+        "is disabled inside a disabled Fieldset",
+        "is aria-invalid and points at its error once it fails",
+        "is seen by a submit in the same tick it mounts",
+        "keeps a consumer aria-describedby while valid",
+        "lists a consumer aria-describedby before its error once it fails",
+        "points aria-describedby at the FormField helper text"
+      ],
+      "requiresStates": [
+        "default",
+        "disabled",
+        "invalid"
+      ]
+    }
+  },
   "components": [
     {
       "name": "AccessibleIcon",
@@ -906,8 +2118,8 @@
           "description": "Value of the initially expanded panel (for `type='single'`)."
         },
         "overrides": {
-          "type": "Partial<AccordionSliceState>",
-          "description": "Per-instance overrides for header padding, item gap, variant, and panel animation."
+          "type": "AccordionSlicePatch",
+          "description": "Per-instance overrides for header padding, item gap, frame (variant and edge), and panel animation."
         }
       },
       "constraints": "For a long list of many items, wrap each item's `content` value in `<DeferredContent estimatedHeight={...}>` to defer off-screen ones (each item is content-sized, not flex-fill, so this is safe)",
@@ -955,6 +2167,7 @@
       "category": "Containers",
       "antiPatternAvoid": "Open an `<AlertDialog>`/`<Modal>` for a non-blocking message, or hand-roll a tinted `<div>` with an emoji and no `role`",
       "antiPatternInstead": "Use `<Alert>` for a message that belongs next to its content (role `alert`/`status` announces it); `<AlertDialog>` only when the user must decide before continuing",
+      "antiPatternDetect": "Grep for hand-built banners: a tinted `<div>` carrying an emoji or icon and no `role`, or a `<Modal>`/`<AlertDialog>` opened only to show a message; read each match",
       "description": "Inline callout (status icon, title, description, optional action and dismiss) with live-region semantics — in the page flow, never blocking"
     },
     {
@@ -1008,7 +2221,7 @@
           "description": "Accessible name announced by screen readers when the dialog opens.\nAlways visually hidden, matching `Modal`'s `aria-label` — set this\nexplicitly (typically matching your `AlertDialog.Header` text) for a\nmeaningful announcement."
         },
         "overrides": {
-          "type": "Partial<AlertDialogSliceState> & { subtheme?: SubthemeName }",
+          "type": "AlertDialogSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for backdrop blur and overlay darkness."
         }
       },
@@ -1026,19 +2239,19 @@
       "slotProps": {
         "Header": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           }
         },
         "Main": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           }
         },
         "Sidebar": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           }
         }
@@ -1055,7 +2268,7 @@
           "description": "`'default'` stacks children vertically (the original behavior).\n`'sidebar-left'`/`'sidebar-right'` separate out `AppShell.Header` (if\npresent, stays full-width on top) and lay out everything else —\n`AppShell.Sidebar` and `AppShell.Main`, written in either order — as a\nrow, with the sidebar on the named side."
         },
         "overrides": {
-          "type": "Partial<AppShellSliceState>",
+          "type": "AppShellSlicePatch",
           "description": "Per-instance override for Header/Main/Sidebar padding density. Since AppShell is meant to render once, this mostly exists for consistency with other components — the global Theme Editor control is the more typical way to change this."
         }
       },
@@ -1063,6 +2276,7 @@
       "category": "Containers",
       "antiPatternAvoid": "Hand-roll a full-viewport app layout frame with header/sidebar/main regions and manual sidebar-collapse state",
       "antiPatternInstead": "Use `<AppShell layout=\"sidebar-left\"|\"sidebar-right\">` + `<AppShell.Sidebar>` — icon-only collapse and the correct divider border side come for free",
+      "antiPatternDetect": "Grep for a full-viewport wrapper (`100vh`, `100dvh`, `position: fixed` on a root layout) containing a `<header>`, `<nav>` or `<aside>` plus a boolean for sidebar collapse; read each match",
       "description": "Full-viewport root layout frame with Header, Sidebar, and Main slots — the top-level wrapper for an entire app"
     },
     {
@@ -1105,8 +2319,8 @@
           "description": "Delay in milliseconds before the fallback renders while the image is\nstill loading, avoiding a flash of fallback content for a fast-loading\nimage. Omitted by default — the fallback renders immediately with no\nartificial delay unless one is passed, so defaulting this to a\nnonzero value here would force every avatar\nwith no `src` — the common initials-only case — to sit blank for that\nlong before showing its fallback, for no benefit."
         },
         "overrides": {
-          "type": "Partial<AvatarSliceState>",
-          "description": "Per-instance override for the avatar's shape."
+          "type": "AvatarSlicePatch",
+          "description": "Per-instance override for the avatar's corner (`corner`: round, or rounded with a radius step)."
         }
       },
       "category": "Data Display",
@@ -1176,7 +2390,7 @@
           "description": "`'bottom'` (default) wraps the legend below the chart; `'side'` places it beside the chart, stacked vertically."
         },
         "overrides": {
-          "type": "Partial<ChartSliceState>",
+          "type": "ChartSlicePatch",
           "description": "Per-instance override for the chart's gridline visibility."
         }
       },
@@ -1198,7 +2412,7 @@
           "description": "Padding, using the same global padding token scale (`--ai-padding-*`) every other component's own padding resolves through."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Per-instance override for which padding density scale `padding` resolves against (compact/normal/spacious) — same `PaddingMode` every other component's own `paddingMode` prop uses."
         },
         "radius": {
@@ -1207,13 +2421,18 @@
           "description": "Corner radius, using the same global radius token scale (`--ai-radius-*`) every other component's own radius resolves through."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Per-instance override for which radius scale `radius` resolves against (sharp/subtle/rounded/pill) — same `CornerRadiusMode` every other component's own `cornerRadiusMode` prop uses."
         },
         "border": {
           "type": "boolean",
           "default": "false",
           "description": "Themed hairline border."
+        },
+        "edge": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Status edge: a thick (0.25rem) inline-start border in the subtheme's border colour, for callouts. Ignored unless a subtheme resolves. Works with or without `border`; with it, the other sides stay hairline."
         },
         "subtheme": {
           "type": "'error' | 'success' | 'warning' | 'info'",
@@ -1248,6 +2467,9 @@
           }
         }
       },
+      "slotDescriptions": {
+        "Item": "`data-*` attributes land on the crumb's rendered element (the link, or the text for the current page)."
+      },
       "props": {
         "separator": {
           "type": "ReactNode",
@@ -1255,13 +2477,14 @@
           "description": "Separator rendered between items."
         },
         "overrides": {
-          "type": "Partial<BreadcrumbSliceState>",
+          "type": "BreadcrumbSlicePatch",
           "description": "Per-instance override for item gap."
         }
       },
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll a breadcrumb trail with manual truncation/overflow logic",
       "antiPatternInstead": "Use `<Breadcrumb>` — collapses middle items into a `<DropdownMenu>` automatically once the trail overflows its container",
+      "antiPatternDetect": "Grep for `breadcrumb` (case-insensitive) outside toolcrib, and for `<nav aria-label=\"Breadcrumb\">` or a list joined by `/` or `>` separators; read each match",
       "description": "Breadcrumb trail built on React Aria Components, collapsing middle items into a `<DropdownMenu>` on overflow"
     },
     {
@@ -1279,11 +2502,11 @@
           "description": "Button size controlling padding and font-size."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "leadingIcon": {
@@ -1307,10 +2530,15 @@
           "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
         },
         "overrides": {
-          "type": "Partial<ButtonSliceState>",
+          "type": "ButtonSlicePatch",
           "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled"
+      ],
       "category": "Form Controls",
       "description": "Styled button with five variants, three sizes, subtheme colouring, and icon slots"
     },
@@ -1320,7 +2548,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name included in emitted `calendar:changed` events."
+          "description": "Field name, auto-inherited from parent `<FormField>` if omitted; inside a `<Form>` the selection is bound to it. Also included in emitted `calendar:changed` events."
         },
         "value": {
           "type": "CalendarDate | null",
@@ -1344,7 +2572,11 @@
         },
         "isDisabled": {
           "type": "boolean",
-          "description": "If true, the whole calendar is non-interactive."
+          "description": "If true, the whole calendar is non-interactive. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the calendar invalid; inside a `<Form>` it follows the field's error."
         },
         "locale": {
           "type": "string",
@@ -1352,13 +2584,13 @@
           "description": "BCP 47 locale tag controlling month/day names, week start day, and\ndate-grid layout. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default (not just a\nprovider's presence) is what actually prevents an SSR hydration\nmismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
-          "description": "Per-instance override for grid cell size. `overrides.cellSize` wins over `size` below if both are set."
+          "type": "DatePickerSlicePatch",
+          "description": "Per-instance override for grid cell size. `overrides.cell` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
-          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same scale as `overrides.cellSize` and scales the month heading's font size."
+          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same scale as `overrides.cell` and scales the month heading's font size."
         },
         "aria-label": {
           "type": "string",
@@ -1367,11 +2599,24 @@
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll month-grid calendar math (day-of-week offsets, leap years, month-length edge cases)",
       "antiPatternInstead": "Use `<Calendar>` with `@internationalized/date` values — timezone/DST/locale correctness is exactly what that dependency exists to guarantee",
+      "antiPatternDetect": "Grep for `getDay()`, `getDaysInMonth`, `new Date(year, month + 1, 0)` and hand-built month grids; read each match",
       "description": "Month grid for selecting a single date, built on React Aria Components"
     },
     {
@@ -1386,13 +2631,13 @@
       "slotProps": {
         "Header": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           }
         },
         "Content": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           },
           "layout": {
@@ -1403,7 +2648,7 @@
         },
         "Footer": {
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Overrides the default padding using the theme padding token scale."
           }
         }
@@ -1485,13 +2730,14 @@
           "description": "Change callback fired whenever the active slide changes, from drag, arrow click, dot click, or autoplay."
         },
         "overrides": {
-          "type": "Partial<CarouselSliceState> & { subtheme?: SubthemeName }",
+          "type": "CarouselSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for arrow size, dot size/colour, and slide gap."
         }
       },
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll swipe/drag physics, loop index math, or a `setInterval`-only slideshow for a slide viewport",
       "antiPatternInstead": "Use `<Carousel>` — `embla-carousel-react` owns the drag/swipe/loop math; nav arrows and dot indicators are already themed and wired to it",
+      "antiPatternDetect": "Grep for `setInterval` or `onTouchStart`/`onPointerDown` driving a `translateX` or slide index; also `slideIndex`, `currentSlide`; read each match",
       "description": "Swipeable slide carousel with drag/loop physics via embla-carousel-react, plus themed nav arrows and dot indicators"
     },
     {
@@ -1520,7 +2766,7 @@
           "description": "Change handler. Receives the new boolean value directly, like `<Switch>`'s."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance size override. Shared with `<Switch>`."
         },
         "squareCorners": {
@@ -1531,8 +2777,25 @@
           "type": "boolean",
           "default": "false",
           "description": "Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Boolean checkbox bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable checkbox element"
     },
@@ -1573,6 +2836,14 @@
           "type": "string",
           "description": "Accessible name when there is no visible label."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "direction": {
           "type": "'horizontal' | 'vertical'",
           "default": "'vertical'",
@@ -1588,13 +2859,23 @@
           "description": "Control size, standardized with `<Button>` and every other sized control: the option label's font size."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance checkbox size override. Shared with `<Checkbox>`/`<Switch>`."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "N separate `<Checkbox>`es plus hand-written code to fold them into one array field",
       "antiPatternInstead": "`<CheckboxGroup options={[...]} maxSelected={3} />` inside a `<FormField>`; the Form value is the array of checked values",
+      "antiPatternDetect": "Grep for several `<Checkbox>`es in one component whose changes are folded into one array with `includes`/`filter`; read each match",
       "description": "Group of checkboxes bound to one array-valued field (`string[]`), data-driven, with optional `maxSelected`"
     },
     {
@@ -1628,7 +2909,7 @@
           "description": "If true, the trigger is non-interactive and the panel can't be toggled."
         },
         "overrides": {
-          "type": "Partial<CollapsibleSliceState>",
+          "type": "CollapsibleSlicePatch",
           "description": "Per-instance override for header/content padding."
         }
       },
@@ -1655,6 +2936,10 @@
         "aria-label": {
           "type": "string",
           "description": "Accessible name announced by screen readers. Only needed when this\n`Combobox` isn't inside a `<FormField label=\"...\">` -- the `<label\nhtmlFor>` that renders provides the accessible name already in that\ncase, the same way it does for `Input`/`Select`/`Slider`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
         },
         "aria-labelledby": {
           "type": "string",
@@ -1709,7 +2994,7 @@
           "description": "Message shown when no options match."
         },
         "overrides": {
-          "type": "Partial<ComboboxSliceState>",
+          "type": "ComboboxSlicePatch",
           "description": "Per-instance overrides for input padding and item density. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -1720,8 +3005,21 @@
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Filterable text input with a listbox, supporting client-side or async search and single/multi selection, bound to Form context"
     },
@@ -1761,13 +3059,14 @@
           "description": "Callback fired when the palette opens or closes."
         },
         "overrides": {
-          "type": "Partial<CommandPaletteSliceState> & { subtheme?: SubthemeName }",
+          "type": "CommandPaletteSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for item density and max list height."
         }
       },
       "category": "Overlays",
       "antiPatternAvoid": "Hand-roll a fuzzy-searchable command launcher with a raw `<input>` and manual filtering, or wire your own global `Cmd/Ctrl+K` listener",
       "antiPatternInstead": "Use `<CommandPalette items={...}>` — filtering, grouping, and the global shortcut are wired in automatically once mounted; triggerable from anywhere via `aiBus.openCommandPalette(id)`",
+      "antiPatternDetect": "Grep for `metaKey` or `ctrlKey` combined with `\"k\"`/`key === 'k'` in a keydown listener, and for a search `<input>` filtering a command list; read each match",
       "description": "Searchable command launcher opened via Cmd/Ctrl+K, hosted in a top-anchored Modal (VS Code-style quick-switcher placement); pluggable matcher for fuzzy search"
     },
     {
@@ -1783,7 +3082,7 @@
           "description": "Gap between children. Named tokens map to theme spacing scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin/gap using the theme margin token scale."
         },
         "squareCorners": {
@@ -1808,12 +3107,51 @@
           "description": "Array of menu items to render."
         },
         "overrides": {
-          "type": "Partial<ContextMenuSliceState> & { subtheme?: SubthemeName }",
+          "type": "ContextMenuSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for shadow depth and item density."
         }
       },
       "category": "Overlays",
       "description": "Right-click action menu, data-driven with separator support"
+    },
+    {
+      "name": "CopyButton",
+      "import": "import { CopyButton } from '#toolcrib'",
+      "props": {
+        "value": {
+          "type": "string | (() => string)",
+          "required": true,
+          "description": "The text to copy, or a function returning it, called at click time (for a value that changes or is expensive to build)."
+        },
+        "timeout": {
+          "type": "number",
+          "default": "2000",
+          "description": "Milliseconds the \"Copied\" (or failed) state shows before the button returns to idle. `0` keeps it until the next click."
+        },
+        "toast": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Also raise a toast through `aiBus.showToast` (needs a mounted `<ToastContainer>`): a success toast after a copy, an error toast after a failure. The polite announcement happens either way."
+        },
+        "onCopy": {
+          "type": "() => void",
+          "description": "Called after a successful copy."
+        },
+        "onCopyError": {
+          "type": "(error: Error) => void",
+          "description": "Called after a failed copy, with the reason."
+        },
+        "iconOnly": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Show only the icon. Then `aria-label` is required (there is no visible text to name the button) and `children` is not allowed."
+        }
+      },
+      "category": "Data Display",
+      "antiPatternAvoid": "A hand-rolled copy button: `navigator.clipboard.writeText` in an onClick with no failure handling, no announcement, or an icon-only button with no label",
+      "antiPatternInstead": "`<CopyButton value={apiKey} />`, or `<CopyButton iconOnly aria-label=\"Copy API key\" value={apiKey} />`; `useClipboard()` for a custom trigger",
+      "antiPatternDetect": "Grep for `navigator.clipboard` and `execCommand('copy')`; read each match to see if it is a hand-rolled copy button",
+      "description": "Button that copies a string to the clipboard, with a themed \"Copied\" state that resets, a polite announcement, an error state, and an optional toast"
     },
     {
       "name": "DataTable",
@@ -1824,9 +3162,9 @@
           "description": "Identifier included in this instance's `datatable:sorted`/\n`datatable:paginated`/`datatable:row_clicked` event bus payloads, so a\nlistener watching multiple tables can tell them apart. Auto-generated\nif omitted (still included in payloads either way) — unlike\n`Modal`/`Popup`/`Accordion`'s `id`, there's no bus-driven open/close\ncounterpart to target, so this exists purely for event attribution."
         },
         "data": {
-          "type": "T[]",
+          "type": "T[] | DataTableDataSource<T>",
           "required": true,
-          "description": "Array of data records to display."
+          "description": "The records to display: either an array (sorted, filtered and paged\nclient-side by the table, as always) or a data source\n(`DataTableDataSource`: `getRows({ start, count, sortBy, quickFilter,\nsignal })` returning `{ rows, totalCount }`, sync or async) for rows\nthat live on a server -- REST offset/limit, OData `$skip`/`$top`. With a\ndata source the table does no sorting, filtering or slicing of its own:\nit sends the page/sort/filter state and shows what comes back, with\nthe page count, footer and `aria-rowcount` taken from `totalCount`.\n`rowKey` is required for a data source. Define the source once (module\nscope or memoized): a new object identity means \"refetch\". With\n`pagination` (the default) the source is asked for one page at a time;\nwith `pagination={false}` the table virtualizes the data itself: see\n`pagination`. See `ai-docs/examples/datatable-odata.md`."
         },
         "columns": {
           "type": "Column<T>[]",
@@ -1836,11 +3174,21 @@
         "pagination": {
           "type": "boolean",
           "default": "true",
-          "description": "Renders a page-at-a-time with Prev/Next controls when true (the\ndefault). Set to false to virtualize across the *entire* sorted\ndataset instead — no pagination footer, no page slicing — the\nbetter fit once a dataset is too large to page through usefully.\n`defaultPageSize`/`pageSizeOptions` are ignored in this mode."
+          "description": "Renders a page-at-a-time with Prev/Next controls when true (the\ndefault). Set to false to virtualize across the *entire* sorted\ndataset instead — no pagination footer, no page slicing — the\nbetter fit once a dataset is too large to page through usefully.\n`defaultPageSize`/`pageSizeOptions` are ignored in this mode.\n\nWith a data source this is data virtualization: the scroll height is\n`totalCount` x the row height, so the scrollbar is true to the whole\nresult set and you can drag to the middle. Rows are fetched in blocks\n(`blockSize`) covering the visible window, once scrolling settles, and\nkept in a bounded cache (`maxCachedBlocks`); rows not loaded yet show\nas placeholder rows at their real position, and a failed block shows an\nerror row with a Retry button. `onEndReached` does not fire."
+        },
+        "blockSize": {
+          "type": "number",
+          "default": "100",
+          "description": "Rows requested per block when `data` is a data source and\n`pagination={false}` (data virtualization). Each request is\n`getRows({ start: block * blockSize, count: blockSize, ... })`."
+        },
+        "maxCachedBlocks": {
+          "type": "number",
+          "default": "10",
+          "description": "Blocks kept in memory when virtualizing a data source; the least\nrecently used are released. Never fewer than the visible rows need, and\na block holding a row being edited is never released."
         },
         "onEndReached": {
           "type": "() => void",
-          "description": "Called once whenever the virtualization window's own trailing edge\ncomes within `endReachedThreshold` rows of the end of `data` -- the\nsignal a `pagination={false}` (continuous-scroll) consumer needs to\nlazy-load more rows from a server as the user scrolls near the end of\nwhat's currently loaded (issue #365). The actual continuous-scroll\nrendering/windowing needs no help from this -- `pagination={false}`\nalready virtualizes across the whole `data` array with no page\nboundaries; this is purely an early-warning callback layered on top.\n\nFires at most once per distinct `data.length` -- appending more rows\n(growing `data`) re-arms it for the next threshold crossing;\nscrolling back and forth within the same loaded set does not\nre-trigger it. Has no effect when `pagination` is true: a paginated\ntable already has a complete, known page of data and Prev/Next\nnavigation, so \"near the end of the current page\" isn't a signal to\nload more from a server the way it is in continuous-scroll mode.\nAlso mirrored on the event bus as `datatable:end_reached`."
+          "description": "Called once whenever the virtualization window's own trailing edge\ncomes within `endReachedThreshold` rows of the end of `data` -- the\nsignal a `pagination={false}` (continuous-scroll) consumer needs to\nlazy-load more rows from a server as the user scrolls near the end of\nwhat's currently loaded (issue #365). The actual continuous-scroll\nrendering/windowing needs no help from this -- `pagination={false}`\nalready virtualizes across the whole `data` array with no page\nboundaries; this is purely an early-warning callback layered on top.\n\nFires at most once per distinct `data.length` -- appending more rows\n(growing `data`) re-arms it for the next threshold crossing;\nscrolling back and forth within the same loaded set does not\nre-trigger it. Has no effect when `pagination` is true: a paginated\ntable already has a complete, known page of data and Prev/Next\nnavigation, so \"near the end of the current page\" isn't a signal to\nload more from a server the way it is in continuous-scroll mode.\nAlso mirrored on the event bus as `datatable:end_reached`. Never fires\nfor a data source (it virtualizes the data itself, see `pagination`)."
         },
         "endReachedThreshold": {
           "type": "number",
@@ -1869,7 +3217,7 @@
         },
         "rowKey": {
           "type": "(record: T, index: number) => string | number",
-          "description": "Custom row key extractor for React reconciliation. Defaults to array index."
+          "description": "Custom row key extractor for React reconciliation and selection.\nDefaults to the row's position (array index). Required (a type error\notherwise) when `data` is a data source, since a row's position then\nis a server offset that changes with sort, filter and page."
         },
         "rowSubtheme": {
           "type": "(record: T, index: number) => SubthemeName | Partial<SubthemeColors> | undefined",
@@ -1978,21 +3326,21 @@
           "description": "Called once a resize completes (mouse/touch release, or an\narrow-key/Home/End press), whether controlled or uncontrolled -- never\non every intermediate drag tick, so this is safe to wire straight to a\n`localStorage` write without flooding it mid-drag."
         },
         "overrides": {
-          "type": "Partial<TableSliceState>",
-          "description": "Per-instance overrides for density, border style, and striping."
+          "type": "TableSlicePatch",
+          "description": "Per-instance overrides for density, row and column lines, and striping: a patch per group (`{ density: shift(+1) }` is one step roomier than the theme)."
         },
         "densitySelector": {
           "type": "boolean",
           "default": "false",
-          "description": "Renders a built-in compact/normal/spacious toggle-button-group above\nthe table (in the same bar `quickFilter`'s search box occupies) that\ndrives density live -- both the CSS variables (padding/row height) and\nthe real row height virtualization measures against, together (issue\n#339). Uses the `density`/`defaultDensity`/`onDensityChange` trio below\nfor its state, the same controlled/uncontrolled shape every other\n`<DataTable>` feature already uses; enabling this without also passing\n`density`/`defaultDensity` starts from `overrides.density` (if given)\nor `'normal'`."
+          "description": "Renders a built-in compact/normal/spacious toggle-button-group above\nthe table (in the same bar `quickFilter`'s search box occupies) that\ndrives density live -- both the CSS variables (padding/row height) and\nthe real row height virtualization measures against, together (issue\n#339). Uses the `density`/`defaultDensity`/`onDensityChange` trio below\nfor its state, the same controlled/uncontrolled shape every other\n`<DataTable>` feature already uses; enabling this without also passing\n`density`/`defaultDensity` starts from `overrides.density` (if given)\nor `'md'`."
         },
         "density": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "TableDensity",
           "description": "Controlled live density -- drives the actual applied density (both the\nCSS variables and the real row height virtualization measures against)\nfrom parent state, taking precedence over `overrides.density` when both\nare given, since this represents an end user's own runtime choice\nrather than a developer-set default. Pairs naturally with your own\nexternal density UI when `densitySelector`'s built-in toggle group\nisn't the right fit. Omit for the common uncontrolled case;\n`defaultDensity` seeds that internal state instead. Passing neither\nthis, `defaultDensity`, nor `densitySelector` leaves density governed\nentirely by `overrides.density` (or the theme's own default), exactly\nas before this feature existed."
         },
         "defaultDensity": {
-          "type": "'compact' | 'normal' | 'spacious'",
-          "description": "Initial live density when uncontrolled (`density` omitted). Falls back to `overrides.density`, then `'normal'`."
+          "type": "TableDensity",
+          "description": "Initial live density when uncontrolled (`density` omitted). Falls back to `overrides.density`, then `'md'`."
         },
         "onDensityChange": {
           "type": "(density: TableDensity) => void",
@@ -2001,7 +3349,7 @@
         "csvExport": {
           "type": "boolean",
           "default": "false",
-          "description": "Renders a built-in \"Export CSV\" button (in the same top toolbar row\n`quickFilter`/`densitySelector` share) that downloads the *entire*\ncurrently filtered + sorted dataset -- every matching row across every\npage, not just the current page -- as a CSV file, using each column's\n`title` as its header and the same resolved cell value\n(`accessorFn(record)` if given, else `record[key]`) sorting already\nuses. A column's custom `render` output is never used for the CSV,\nsince it can return arbitrary JSX with no meaningful plain-text form to\nfall back on. Also emits `datatable:exported` on the event bus."
+          "description": "Renders a built-in \"Export CSV\" button (in the same top toolbar row\n`quickFilter`/`densitySelector` share) that downloads the *entire*\ncurrently filtered + sorted dataset -- every matching row across every\npage, not just the current page -- as a CSV file. With a data source\nthe button appears only if the source provides `exportRows`. Uses each column's\n`title` as its header and the same resolved cell value\n(`accessorFn(record)` if given, else `record[key]`) sorting already\nuses. A column's custom `render` output is never used for the CSV,\nsince it can return arbitrary JSX with no meaningful plain-text form to\nfall back on. Also emits `datatable:exported` on the event bus."
         },
         "csvExportFileName": {
           "type": "string",
@@ -2071,6 +3419,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "Fake per-row emphasis via `column.render` (styling each cell individually to approximate a highlighted row), or hand-roll row selection (a `Set` of ids in parent state, a checkbox column, header indeterminate logic)",
       "antiPatternInstead": "Use `<DataTable rowSubtheme={(record) => ...}>` for row emphasis — classifies a row into `'error'`/`'success'`/`'warning'`/`'info'` and tints the actual row background/border, not a per-cell approximation — and `<DataTable selectable selectedKeys={...} onSelectionChange={...}>` for selection, where the checkbox column, 3-state header checkbox, and cross-page persistence all come built in",
+      "antiPatternDetect": "Grep for a `Set` of selected ids held in parent state next to a checkbox column, `indeterminate`, and per-cell background styling inside `render`; read each match",
       "description": "Virtualized, sortable, paginated data table with sticky headers and real WAI-ARIA grid keyboard navigation"
     },
     {
@@ -2115,7 +3464,7 @@
           "description": "BCP 47 locale tag. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default (not just a\nprovider's presence) is what actually prevents an SSR hydration\nmismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
+          "type": "DatePickerSlicePatch",
           "description": "Per-instance override for the calendar popover's grid cell size."
         },
         "size": {
@@ -2131,14 +3480,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll a date-field + calendar popover, or pass a raw JS `Date` into a custom date input",
       "antiPatternInstead": "Use `<DatePicker>` with an `@internationalized/date` `CalendarDate` value — timezone/DST/locale correctness is exactly what that dependency exists to guarantee",
+      "antiPatternDetect": "Grep for `<input type=\"date\">` (also covered by lint rule `prefer-toolcrib-component`) and for a raw `Date` passed as a picker value; read each match",
       "description": "Date field + calendar popover, hosted in `<Popup>` (not React Aria's own popover), built on React Aria Components"
     },
     {
@@ -2183,7 +3550,7 @@
           "description": "BCP 47 locale tag. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default prevents an SSR\nhydration mismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
+          "type": "DatePickerSlicePatch",
           "description": "Per-instance override for the calendar popover's grid cell size."
         },
         "size": {
@@ -2199,14 +3566,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Pair two `<DatePicker>`s for a date range and hand-validate that the end isn't before the start",
       "antiPatternInstead": "Use `<DateRangePicker>` — one Form-bound `{ start, end }` value, with the calendar enforcing start/end ordering as you pick",
+      "antiPatternDetect": "Grep for two date pickers or two date inputs side by side with a check that the end is not before the start; read each match",
       "description": "Start/end date fields + a range calendar popover, hosted in `<Popup>`, built on React Aria Components"
     },
     {
@@ -2299,7 +3684,7 @@
           "description": "Alignment along the menu's side axis."
         },
         "overrides": {
-          "type": "Partial<DropdownMenuSliceState> & { subtheme?: SubthemeName }",
+          "type": "DropdownMenuSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for shadow depth and item density."
         }
       },
@@ -2340,7 +3725,7 @@
           "description": "Gap between the fields."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override the gap using the theme margin token scale."
         }
       },
@@ -2392,13 +3777,13 @@
           "description": "Fired whenever the accepted file list changes (add, remove, or status change)."
         },
         "overrides": {
-          "type": "Partial<FileUploadSliceState>",
+          "type": "FileUploadSlicePatch",
           "description": "Per-instance override for dropzone padding density. `overrides.density` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
-          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same `density` scale as `overrides.density` (`sm`→`'compact'`, `md`→`'normal'`, `lg`→`'spacious'`) and scales the dropzone's own label text."
+          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same step of `overrides.density` (`sm`→`'sm'`, `md`→`'md'`, `lg`→`'lg'`) and scales the dropzone's own label text."
         },
         "squareCorners": {
           "type": "SquareCornerOption",
@@ -2408,11 +3793,28 @@
           "type": "string",
           "description": "Accessible name for the dropzone. Only needed outside a `<FormField label>`, whose label names it already."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names the dropzone. Used instead of the inherited `<FormField>` label when set."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Drag-and-drop file picker with per-file progress and image thumbnails, bound to Form context"
     },
@@ -2447,14 +3849,24 @@
           "default": "'4rem'",
           "description": "Width/height of each thumbnail slot."
         },
+        "aria-label": {
+          "type": "string",
+          "default": "the locale's `filmstrip.label` (\"Filmstrip\")",
+          "description": "Accessible name of the thumbnail listbox. Give each filmstrip on a page its own."
+        },
+        "aria-labelledby": {
+          "type": "string",
+          "description": "Id of an element that names the thumbnail listbox; wins over `aria-label`."
+        },
         "overrides": {
-          "type": "Partial<TabSliceState>",
-          "description": "Per-instance overrides for the active-item indicator. Reuses\n`<TabStrip>`'s own registered `ThemeSlice` (its active-indicator\ntokens — `variant`/`size` are ignored here) rather than a second,\nparallel slice, so a filmstrip's active-thumbnail ring always matches\nthe app's tab styling."
+          "type": "Omit<TabSlicePatch, 'panel'>",
+          "description": "Per-instance overrides for the active-item indicator. Reuses\n`<TabStrip>`'s own registered `ThemeSlice` (its active-indicator\ntokens; only the `active` group's colour and radius show here) rather\nthan a second, parallel slice, so a filmstrip's active-thumbnail ring\nalways matches the app's tab styling."
         }
       },
       "category": "Data Display",
       "antiPatternAvoid": "Build a second horizontally-scrollable-strip-with-overflow-arrows implementation for a row of media thumbnails",
       "antiPatternInstead": "Use `<Filmstrip>` — shares `<TabStrip>`'s own `useScrollOverflow` hook and active-indicator theming, not a parallel implementation that can drift from it",
+      "antiPatternDetect": "Grep for a horizontally scrolling thumbnail row (`overflow-x: auto` or `scrollBy`/`scrollLeft`) with its own prev/next arrows; read each match",
       "description": "Horizontally-scrollable thumbnail strip with an active-item indicator, reusing TabStrip's own overflow scroll detection"
     },
     {
@@ -2497,6 +3909,7 @@
       "category": "Form Controls",
       "antiPatternAvoid": "Write `register()` or `onChange` boilerplate for form fields",
       "antiPatternInstead": "Nest `<Input>`, `<Select>`, etc. inside `<FormField name=\"...\">` — binding is automatic",
+      "antiPatternDetect": "Grep for `register(` and `onChange` handlers that copy a field value into form state; read each match",
       "description": "Zod 4 schema-driven form. Controls bind via context — no register() or onChange boilerplate"
     },
     {
@@ -2505,7 +3918,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name to show the error for. Omit for a summary error banner."
+          "description": "Field name to show the error for. Omit for a summary error banner, which is also where a whole-form `.refine()` error (one with no `path`) appears."
         }
       },
       "category": "Form Controls",
@@ -2555,13 +3968,14 @@
           "description": "Custom click handler, called instead of the default \"open in\n`<Viewer>`\" behaviour. Use this to host `<ViewerContent>` in a\n`<Drawer>`/`<Popup>`/anywhere else of your own choosing — `<Gallery>`\nitself doesn't need to know or care which shell you pick."
         },
         "overrides": {
-          "type": "Partial<GallerySliceState> & { subtheme?: SubthemeName }",
+          "type": "GallerySlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for thumbnail aspect ratio."
         }
       },
       "category": "Data Display",
       "antiPatternAvoid": "Build a second lazy-render/`IntersectionObserver` mechanism for a grid of many thumbnails",
       "antiPatternInstead": "Use `<Gallery>` — thumbnails defer via the existing `<DeferredContent>`, not a new visibility mechanism",
+      "antiPatternDetect": "Grep for `IntersectionObserver` in code rendering a grid of thumbnails; read each match",
       "description": "Thumbnail grid with lazy-rendered items, opening a fullscreen Viewer by default"
     },
     {
@@ -2584,12 +3998,17 @@
           "description": "Gap between grid cells."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin/gap using the theme margin token scale."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
+        },
+        "absorb": {
+          "type": "boolean",
+          "default": "false",
+          "description": "A row of containers directly inside a `Card.Content` or `AppShell.Sidebar` (surface mode): its direct child containers\n(Cards, DataTables) span the part's full width like a container that is the part's own child. Sets the gap to 0.\nA wrapper element between the row and a container loses the effect."
         }
       },
       "category": "Layout Primitives",
@@ -2672,7 +4091,7 @@
           "description": "Delay in milliseconds before the card closes after the pointer leaves."
         },
         "overrides": {
-          "type": "Partial<HoverCardSliceState>",
+          "type": "HoverCardSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for shadow depth and border."
         }
       },
@@ -2690,7 +4109,7 @@
         },
         "align": {
           "type": "'start' | 'center' | 'end' | 'stretch'",
-          "default": "'stretch' (VStack) or 'center' (HStack)",
+          "default": "'center'",
           "description": "Cross-axis alignment."
         },
         "justify": {
@@ -2699,21 +4118,26 @@
           "description": "Main-axis distribution."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (affects gap sizing)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "wrap": {
           "type": "boolean",
           "default": "false",
           "description": "Allow children to wrap onto multiple lines instead of overflowing/shrinking."
+        },
+        "absorb": {
+          "type": "boolean",
+          "default": "false",
+          "description": "A row of containers directly inside a `Card.Content` or `AppShell.Sidebar` (surface mode): its direct child containers\n(Cards, DataTables) span the part's full width like a container that is the part's own child. Sets the gap to 0; give\nthe Cards `layout=\"auto\"` so they fill the row. A wrapper element between the row and a container loses the effect."
         }
       },
       "category": "Layout Primitives",
@@ -2728,11 +4152,11 @@
           "description": "Field name. Auto-inherited from parent `<FormField>` if omitted."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "overrides": {
-          "type": "Partial<InputSliceState> & { subtheme?: SubthemeName }",
+          "type": "InputSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for padding and border width. Shared with `<Textarea>`. Only applies at the default `size=\"md\"` — `sm`/`lg` resolve through the shared control padding scale instead, so they line up with a `sm`/`lg` `<Button>` in the same `<UIGroup>`."
         },
         "squareCorners": {
@@ -2766,8 +4190,23 @@
           "type": "boolean",
           "default": "true",
           "description": "For `type=\"password\"`: show an eye toggle that reveals the typed value.\nThe toggle keeps a fixed accessible name (locale `input.showPassword`)\nand reports its state via `aria-pressed`. Ignored for other types."
+        },
+        "font": {
+          "type": "'sans' | 'mono'",
+          "default": "'sans'",
+          "description": "Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for identifiers, codes and similar; `'sans'` leaves the control's usual font."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Text input bound to Form context, with optional leading/trailing sections (icon or affix text inside the border), a clear button, and a password reveal toggle"
     },
@@ -2784,7 +4223,7 @@
           "default": "'md'"
         },
         "overrides": {
-          "type": "Partial<KbdSliceState>",
+          "type": "KbdSlicePatch",
           "description": "Per-instance override for the key-cap appearance (`raised`/`flat`)."
         },
         "id": {
@@ -2797,6 +4236,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "A hand-styled `<kbd>` or `<span>` per call site for a shortcut hint",
       "antiPatternInstead": "`<Kbd>Esc</Kbd>`, or `<Kbd keys={['Ctrl', 'K']} />` for a combination",
+      "antiPatternDetect": "Raw `<kbd>` is covered by lint rule `prefer-toolcrib-component`; also grep for a `<span>` styled to look like a key cap near shortcut text and read each match",
       "description": "Keyboard key or shortcut hint (`Esc`, `Ctrl` + `K`) as a themed key cap on a semantic `<kbd>`"
     },
     {
@@ -2804,7 +4244,7 @@
       "import": "import { Label } from '#toolcrib'",
       "props": {
         "overrides": {
-          "type": "Partial<LabelSliceState>",
+          "type": "LabelSlicePatch",
           "description": "Per-instance override for the label's font weight and gap (when wrapping a control plus its own text)."
         }
       },
@@ -2849,7 +4289,7 @@
           "description": "`'bottom'` (default) wraps the legend below the chart; `'side'` places it beside the chart, stacked vertically."
         },
         "overrides": {
-          "type": "Partial<ChartSliceState>",
+          "type": "ChartSlicePatch",
           "description": "Per-instance override for the chart's gridline visibility."
         }
       },
@@ -2873,6 +4313,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "Hardcode a link's color (or leave it unthemed), or write `<a target=\"_blank\">` without also setting `rel=\"noopener noreferrer\"` (reverse-tabnabbing — the opened page gets `window.opener` and can navigate your tab)",
       "antiPatternInstead": "Use `<Link>` — colors itself from `--ai-color-primary-readable`/`-secondary-readable` (hue preserved, contrast-checked) for link/visited state, and supplies the safe `rel` default automatically",
+      "antiPatternDetect": "Grep for `target=\"_blank\"` without `rel=\"noopener noreferrer\"` and for `<a` elements with a literal `color`; raw `<a href>` is also covered by lint rule `prefer-toolcrib-component`",
       "description": "Themed hyperlink — colors itself from the theme's identity palette (hue-preserving, WCAG AA against the page background) for both unvisited and `:visited` state, and auto-applies `rel=\"noopener noreferrer\"` when `target=\"_blank\"`"
     },
     {
@@ -2895,11 +4336,31 @@
         },
         "selectedValues": {
           "type": "string[]",
-          "description": "Values currently selected."
+          "description": "Values currently selected (controlled). Omit it to let the Listbox own\nits selection: inside a `<Form>` the selection is bound to the field\n(`name`, or the surrounding `<FormField>`'s), submitting a string, or a\nstring array when `multiSelectable`; outside one it is kept internally.\nCombobox and Select pass it, so their popup lists never bind."
+        },
+        "name": {
+          "type": "string",
+          "description": "Field name for the bound selection. Auto-inherited from parent `<FormField>` if omitted. Ignored when `selectedValues` is passed."
+        },
+        "defaultValue": {
+          "type": "string | string[]",
+          "description": "Initial selection when `selectedValues` is omitted: a value, or values when `multiSelectable`."
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": "false",
+          "description": "If true, no option can be chosen. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the bound selection invalid; inside a `<Form>` it follows the field's error."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         },
         "onSelect": {
           "type": "(option: ListboxOptionData) => void",
-          "required": true,
           "description": "Called when an option is chosen (via `mousedown`, so a fast pointer-down-then-drag selects correctly, matching native listbox feel — and before an input's own `blur` would otherwise run). Never called for a `disabled` option."
         },
         "loading": {
@@ -2923,7 +4384,7 @@
         },
         "itemPadding": {
           "type": "string",
-          "default": "'var(--ai-padding-sm, 0.4375rem 0.75rem)'",
+          "default": "'var(--ai-padding-sm)'",
           "description": "Per-option-row padding. Pass a caller's own themed CSS variable reference (e.g. Combobox passes `var(--ai-combobox-item-padding, ...)`) to keep density theme-consistent with the rest of that caller's own UI."
         },
         "size": {
@@ -2941,6 +4402,14 @@
         }
       },
       "constraints": "Purely presentational — owns no keyboard-navigation state; the caller drives `activeIndex` and reads back `${id}-option-${index}` for its own `aria-activedescendant`",
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Keyboard-navigable, controlled option list — extracted from Combobox's own hand-built listbox, now usable standalone"
     },
@@ -2966,7 +4435,7 @@
         "max": {
           "type": "number",
           "default": "100",
-          "description": "Highest value of the range."
+          "description": "Highest value of the range. A `max` below `min` is treated as `min`."
         },
         "low": {
           "type": "number",
@@ -2981,7 +4450,7 @@
         "optimum": {
           "type": "number",
           "default": "the middle of the range",
-          "description": "The ideal value, which says which end of the range is good. Put it in the\nlow part (disk usage) and a high reading shows the error colour; put it in the high\npart (battery, strength) and a low reading does. Band colouring is off\nuntil at least one of `low`, `high` or `optimum` is set."
+          "description": "The ideal value, which says which end of the range is good. Put it in the\nlow part (disk usage) and a high reading shows the error colour; put it in the high\npart (battery, strength) and a low reading does. Band colouring is off\nuntil at least one of `low`, `high` or `optimum` is set.\nClamped into `min`..`max`."
         },
         "label": {
           "type": "string",
@@ -3062,7 +4531,7 @@
           "description": "`'center'` (default) vertically centers the dialog, the standard\nconfirm/form-dialog placement. `'top'` anchors it near the top of the\nviewport instead — a command palette or quick-switcher reads as a\nlighter, keyboard-driven overlay there (VS Code's Ctrl/Cmd+K palette is\nthe reference point) rather than a dialog the user is expected to read\ntop-to-bottom and dismiss. Same focus trap, backdrop, and Escape-to-\nclose either way — only the position changes."
         },
         "overrides": {
-          "type": "Partial<ModalSliceState> & { subtheme?: SubthemeName }",
+          "type": "ModalSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for backdrop blur and overlay darkness."
         }
       },
@@ -3131,6 +4600,14 @@
           "type": "string",
           "description": "Accessible name when no visible `label` is rendered. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, referencing an existing visible label's id. Ignored if `label` is set."
@@ -3140,9 +4617,19 @@
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s identical prop."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "`<Input type=\"number\">` plus hand-rolled +/- buttons, clamping and `Intl.NumberFormat` display",
       "antiPatternInstead": "`<NumberField min={0} max={99} formatOptions={{ style: 'currency', currency: 'USD' }} />` — inside a `<Form>` it stores a real `number`",
+      "antiPatternDetect": "Grep for `type=\"number\"` and `Intl.NumberFormat` next to hand-written +/- buttons or clamping (`Math.min`/`Math.max` on an input value); read each match",
       "description": "Numeric input with −/+ steppers, min/max clamping, step snapping, arrow/PageUp/PageDown keys and locale-aware currency/percent/unit formatting, built on React Aria Components"
     },
     {
@@ -3191,6 +4678,14 @@
           "type": "string",
           "description": "Accessible name for the group when there is no visible label."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "disabled": {
           "type": "boolean",
           "description": "If true, the field is non-interactive."
@@ -3201,9 +4696,19 @@
           "description": "Control size, standardized with `<Input>` and every other sized control."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "A row of hand-rolled single-character `<input>`s with manual focus moving, paste splitting and keyboard handling",
       "antiPatternInstead": "`<OTPField length={6} onComplete={verify} />` inside a `<FormField>`; the Form value is the code as one string",
+      "antiPatternDetect": "Grep for a row of single-character inputs (`maxLength={1}`) with focus moving to the next input via refs; read each match",
       "description": "One-time code / PIN input: one cell per character with auto-advance, backspace-to-previous, paste distribution and SMS autofill (`autocomplete=\"one-time-code\"`), bound to a Form as one string"
     },
     {
@@ -3246,6 +4751,7 @@
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll page-index math (clamping, prev/next, page-size resets)",
       "antiPatternInstead": "Use `<Pagination>` — same controlled/uncontrolled `page`/`defaultPage`/`onPageChange` contract as `<DataTable>`'s own paging",
+      "antiPatternDetect": "Grep for `pageSize`/`page` state with hand-written clamping (`Math.min`/`Math.max`) and prev/next buttons; read each match",
       "description": "Page-number navigation control with Prev/Next, built on `<Button>` and shared page-index math with `<DataTable>`"
     },
     {
@@ -3321,7 +4827,7 @@
           "description": "Z-index layer. Uses the toolkit's Z_INDEX.DROPDOWN tier by default."
         },
         "overrides": {
-          "type": "Partial<PopupSliceState> & { subtheme?: SubthemeName }",
+          "type": "PopupSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for shadow depth and border style."
         }
       },
@@ -3361,7 +4867,7 @@
           "description": "Apply a subtheme colour. Falls back to the nearest `<StyleDomainProvider>`'s if omitted."
         },
         "overrides": {
-          "type": "Partial<ProgressSliceState>",
+          "type": "ProgressSlicePatch",
           "description": "Per-instance override for the track's corner shape."
         }
       },
@@ -3423,7 +4929,7 @@
           "description": "If true, all options are disabled."
         },
         "overrides": {
-          "type": "Partial<RadioGroupSliceState>",
+          "type": "RadioGroupSlicePatch",
           "description": "Per-instance overrides for option spacing and radio dot size. `overrides.dotSize` wins over `size` below if both are set."
         },
         "size": {
@@ -3435,11 +4941,28 @@
           "type": "string",
           "description": "Accessible name for the group. Only needed outside a `<FormField label>`, whose label names it already."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names the group. Used instead of the inherited `<FormField>` label when set."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Single-select radio control bound to Form context, data-driven or compositional"
     },
@@ -3449,7 +4972,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name included in emitted `rangecalendar:changed` events."
+          "description": "Field name, auto-inherited from parent `<FormField>` if omitted; inside a `<Form>` the selection is bound to it. Also included in emitted `rangecalendar:changed` events."
         },
         "value": {
           "type": "CalendarDateRange | null",
@@ -3473,7 +4996,11 @@
         },
         "isDisabled": {
           "type": "boolean",
-          "description": "If true, the whole calendar is non-interactive."
+          "description": "If true, the whole calendar is non-interactive. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the calendar invalid; inside a `<Form>` it follows the field's error."
         },
         "locale": {
           "type": "string",
@@ -3481,8 +5008,8 @@
           "description": "BCP 47 locale tag controlling month/day names, week start day, and\ndate-grid layout. Fixed, not browser-auto-detected -- see `<TimeField>`'s\nown doc for why an explicit default prevents an SSR hydration mismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
-          "description": "Per-instance override for grid cell size. `overrides.cellSize` wins over `size` below if both are set."
+          "type": "DatePickerSlicePatch",
+          "description": "Per-instance override for grid cell size. `overrides.cell` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
@@ -3496,11 +5023,24 @@
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Build a date range from two separate `<Calendar>`s with hand-written \"end must be after start\" logic",
       "antiPatternInstead": "Use `<RangeCalendar>` (or `<DateRangePicker>` for a field + popover) — one grid, start/end ordering and keyboard range selection handled for you",
+      "antiPatternDetect": "Grep for two calendars paired with end-after-start comparison logic; read each match",
       "description": "Month grid for selecting an inclusive range of dates (click the start, then the end), built on React Aria Components"
     },
     {
@@ -3562,16 +5102,42 @@
           "type": "string",
           "description": "Accessible name for the control as a whole. Only needed outside a\n`<FormField label=\"...\">`. Each thumb's name combines this (or the\nFormField's label) with its own suffix — \"Price, Minimum\" / \"Price,\nMaximum\" — since two thumbs can't share one `<label htmlFor>`."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message. Applied to both thumbs."
+        },
         "thumbLabels": {
           "type": "[string, string]",
           "default": "the locale's `rangeSlider.minimum` / `rangeSlider.maximum`",
           "description": "Per-thumb name suffixes."
         },
+        "orientation": {
+          "type": "'horizontal' | 'vertical'",
+          "default": "'horizontal'",
+          "description": "Direction of travel. A vertical slider fills the height of its container\n(give the parent a height) and is 1.25rem wide; arrow keys follow the\norientation."
+        },
+        "getAriaValueText": {
+          "type": "(value: number, index: number) => string",
+          "description": "Sets each thumb's spoken value (`aria-valuetext`) from its numeric value and\nindex (0 = lower, 1 = upper), e.g. to add a unit: `(v) => `$${v}``.\nWithout it each thumb announces the plain number."
+        },
         "overrides": {
-          "type": "Partial<SliderSliceState>",
-          "description": "Per-instance overrides for track height and thumb size. Shared with `<Slider>`."
+          "type": "SliderSlicePatch",
+          "description": "Per-instance overrides for track height, thumb size and shape, and detent ticks. Shared with `<Slider>`."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Two-thumb range control (lower/upper bound) built on Base UI Slider, styled identically to Slider"
     },
@@ -3587,6 +5153,14 @@
           "type": "string",
           "default": "'Rating'",
           "description": "Accessible name for the control's radiogroup, for a screen-reader user\nwho otherwise has no visual context for what's being rated (e.g. no\nexternal heading/label already associated with it). `name` is never\nused for this -- it's an internal field identifier for emitted events,\nnot human-readable text."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         },
         "value": {
           "type": "number",
@@ -3616,14 +5190,30 @@
           "default": "false",
           "description": "Renders a non-interactive display instead of a collecting control —\nfor showing an existing (possibly fractional, e.g. an average) rating\nrather than gathering one. `value` may be fractional in this mode; the\nicon at a fractional position renders partially filled."
         },
+        "disabled": {
+          "type": "boolean",
+          "default": "false",
+          "description": "If true, the stars can't be changed. Also set by an enclosing `<Fieldset disabled>`."
+        },
         "overrides": {
-          "type": "Partial<RatingSliceState>",
+          "type": "RatingSlicePatch",
           "description": "Per-instance overrides for icon size and gap."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Build a row of clickable star `<span>`s with manual hover/click state for a rating input",
       "antiPatternInstead": "Use `<Rating>` — built on a Base UI radio group, inherits real keyboard operability and `aria-checked` semantics instead of approximating them",
+      "antiPatternDetect": "Grep for a row of star characters or icons mapped from an array with hover/click state; read each match",
       "description": "Star rating control built on a Base UI radio group, or a read-only fractional-fill display"
     },
     {
@@ -3673,7 +5263,7 @@
           "description": "Fixed height (e.g. `'20rem'`) for standalone use outside a flex domain.\nOmit to fill 100% of the parent instead, the same fill-by-default\nconvention as `<Content>`."
         },
         "overrides": {
-          "type": "Partial<ScrollAreaSliceState>",
+          "type": "ScrollAreaSlicePatch",
           "description": "Per-instance override for the scrollbar thumb's thickness."
         }
       },
@@ -3701,6 +5291,14 @@
           "type": "string",
           "description": "Accessible name for the trigger. Only needed when this `Select` isn't\ninside a `<FormField label=\"...\">` — the `<label htmlFor>` that\nrenders provides the accessible name already in that case, the same\nway it does for `Input`/`Slider`/`Combobox`. Unlike those, `Select`\nhad no such escape hatch until this was added — a real gap for any\nstandalone (non-`FormField`) usage, the trigger's own selected-value\ntext notwithstanding (a combobox takes its name from a label, not from\nthe value it displays)."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "options": {
           "type": "SelectOptionData[]",
           "required": true,
@@ -3723,7 +5321,7 @@
           "description": "If true, the select is non-interactive."
         },
         "overrides": {
-          "type": "Partial<SelectSliceState> & { subtheme?: SubthemeName }",
+          "type": "SelectSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for trigger padding and item density. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -3736,6 +5334,15 @@
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Dropdown select control bound to Form context: a select-only combobox over the toolkit's own Listbox"
     },
@@ -3754,7 +5361,7 @@
           "description": "Purely presentational (true) vs. a semantic content boundary announced\nto assistive tech (false)."
         },
         "overrides": {
-          "type": "Partial<SeparatorSliceState>",
+          "type": "SeparatorSlicePatch",
           "description": "Per-instance override for line thickness."
         }
       },
@@ -3792,7 +5399,7 @@
           "description": "Called whenever collapsed state changes, whether controlled or uncontrolled."
         },
         "overrides": {
-          "type": "Partial<SidebarSliceState>",
+          "type": "SidebarSlicePatch",
           "description": "Per-instance override for nav item spacing."
         },
         "aria-label": {
@@ -3807,6 +5414,7 @@
       "category": "Containers",
       "antiPatternAvoid": "Hand-roll a left/right nav rail with a raw `<nav>`/`<ul>` and manual active-link state",
       "antiPatternInstead": "Use `<Sidebar>` (inside `<AppShell.Sidebar>`) — active-item tracking and the correct icon-only collapsed rendering come for free",
+      "antiPatternDetect": "Grep for a `<nav>` or `<aside>` containing a `<ul>` of links with an `activeItem` state or `aria-current` set by hand; read each match",
       "description": "Vertical nav-item list built on Base UI NavigationMenu, with a collapsed icon-only mode"
     },
     {
@@ -3832,6 +5440,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll a pulsing/shimmering loading placeholder `<div>` for content that hasn't loaded yet",
       "antiPatternInstead": "Use `<Skeleton shape=\"text\"|\"circle\"|\"rect\">` — already animates off the shared keyframes, not a one-off duration",
+      "antiPatternDetect": "Grep for `shimmer`, `pulse` and `@keyframes` used on a placeholder `<div>`; read each match",
       "description": "Shimmering loading placeholder in text/circle/rect shapes"
     },
     {
@@ -3888,15 +5497,41 @@
           "type": "string",
           "description": "Accessible name announced by screen readers. Only needed when this\n`Slider` isn't inside a `<FormField label=\"...\">` — the `<label\nhtmlFor>` that renders provides the accessible name already in that\ncase, the same way it does for `Input`/`Select`/`Combobox`."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names this control. Used instead of the inherited `<FormField>` label when set."
         },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
+        "orientation": {
+          "type": "'horizontal' | 'vertical'",
+          "default": "'horizontal'",
+          "description": "Direction of travel. A vertical slider fills the height of its container\n(give the parent a height) and is 1.25rem wide; arrow keys follow the\norientation."
+        },
+        "getAriaValueText": {
+          "type": "(value: number) => string",
+          "description": "Sets the thumb's spoken value (`aria-valuetext`) from its numeric value, for\nwhen the number alone isn't what a screen reader should say, e.g. a unit:\n`(v) => `${v}ms``. Without it the thumb announces the plain number."
+        },
         "overrides": {
-          "type": "Partial<SliderSliceState>",
-          "description": "Per-instance overrides for track height and thumb size."
+          "type": "SliderSlicePatch",
+          "description": "Per-instance overrides for track height, thumb size and shape, and detent ticks."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Range input control built on Base UI Slider"
     },
@@ -3945,6 +5580,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll a spinning-border `<div>` for indeterminate loading",
       "antiPatternInstead": "Use `<Spinner>` — already animates off the shared keyframes, not a one-off duration",
+      "antiPatternDetect": "Grep for `animation: spin`, `@keyframes spin` and `border-top-color` on a rounded `<div>`; read each match",
       "description": "Indeterminate circular loading indicator, same subtheme colouring as `<Progress>`"
     },
     {
@@ -3987,9 +5623,16 @@
         }
       },
       "constraints": "Requires exactly 2 children",
+      "constraintRules": [
+        {
+          "kind": "children",
+          "count": 2
+        }
+      ],
       "category": "Containers",
       "antiPatternAvoid": "When computing a pixel-exact `split` via `splitter:split_changed` (e.g. \"collapse this panel to exactly its own header's height\"), measuring an inner child's content box instead of the actual outermost element whose full rendered box (padding/border included) needs to fit",
       "antiPatternInstead": "Measure the real outer element (e.g. a `Card.Header`, not the `<Toolbar>` inside it) with `getBoundingClientRect()`, and add half of `SPLITTER_HANDLE_SIZE_REM` (in px) before converting the target height to a percentage — both omissions clip the panel identically regardless of viewport size, confirmed directly via real Playwright measurement, not assumed",
+      "antiPatternDetect": "Grep for `splitter:split_changed` and read each handler that computes a pixel size to see which element it measures",
       "description": "Resizable two-panel layout with automatic corner-squaring domain"
     },
     {
@@ -4069,7 +5712,7 @@
           "description": "Called whenever the active step changes, whether controlled or uncontrolled."
         },
         "overrides": {
-          "type": "Partial<StepperSliceState>",
+          "type": "StepperSlicePatch",
           "description": "Per-instance override for indicator/label size."
         }
       },
@@ -4077,6 +5720,7 @@
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll a multi-step wizard with `useState` for the active step and manual \"can I advance\" checks",
       "antiPatternInstead": "Use `<Stepper>` — built on the same Base UI Tabs primitive as `<TabStrip>`, and blocks forward navigation past a step automatically once you set that step's `formId`",
+      "antiPatternDetect": "Grep for `activeStep`, `currentStep` or `step` state with next/back handlers and per-step validity checks; read each match",
       "description": "Linear step wizard built on the same Base UI Tabs primitive as `<TabStrip>`, with per-step Form validation gating"
     },
     {
@@ -4094,11 +5738,11 @@
           "description": "Button size controlling padding and font-size."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "leadingIcon": {
@@ -4122,7 +5766,7 @@
           "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
         },
         "overrides": {
-          "type": "Partial<ButtonSliceState>",
+          "type": "ButtonSlicePatch",
           "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
         }
       },
@@ -4155,7 +5799,7 @@
           "description": "Change handler. Receives the new boolean value directly, like `<Checkbox>`'s."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance size override. Shared with `<Checkbox>`."
         },
         "squareCorners": {
@@ -4166,8 +5810,25 @@
           "type": "boolean",
           "default": "false",
           "description": "Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Boolean on/off switch with a sliding track, bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable switch element"
     },
@@ -4209,6 +5870,10 @@
             "type": "boolean",
             "default": "false",
             "description": "Fill the parent's remaining height instead of sizing to the content. Turn\nit on when the panel is the growing region of a full-height layout (e.g.\ninside `<Content.Grow>`), so a `height: 100%` child such as a virtualized\n`<DataTable>` gets a definite height to resolve against. Off by default: in\na content-sized flex column (`<VStack>`, a `<Card>` body) a filling panel\nhas no free space and collapses to 0px."
+          },
+          "overrides": {
+            "type": "Pick<TabSlicePatch, 'panel'>",
+            "description": "Per-instance override for this panel's switch animation; without it the panel reads the theme's."
           }
         }
       },
@@ -4240,10 +5905,19 @@
           "description": "Change callback for controlled usage (e.g. syncing with a router).\nCross-tree panels should not rely on this — they subscribe to\n`tab:changed` via `useAIEvent` instead, which fires regardless of\nwhether this component is controlled or self-managed."
         },
         "overrides": {
-          "type": "Partial<TabSliceState>",
-          "description": "Per-instance overrides for variant, size, active-tab colour, and panel transition."
+          "type": "Omit<TabSlicePatch, 'panel'>",
+          "description": "Per-instance overrides for size and the active tab (variant, colour, edge). The panel transition is `<TabStrip.Panel>`'s own."
         }
       },
+      "constraints": "TabStrip.Panel binds to its strip by groupId, so it can be placed anywhere, not only inside the strip",
+      "constraintRules": [
+        {
+          "kind": "unbound",
+          "slots": [
+            "Panel"
+          ]
+        }
+      ],
       "category": "Data Display",
       "description": "Scrollable tab header with filmstrip overflow. Use TabStrip.Panel for content"
     },
@@ -4281,7 +5955,7 @@
           "description": "Identity color (`primary`/`secondary`) for the text. Ignored if a subtheme resolves; wins over `tone`."
         },
         "overrides": {
-          "type": "Partial<TextSliceState>",
+          "type": "TextSlicePatch",
           "description": "Per-instance override for the size ramp (`scale`)."
         },
         "id": {
@@ -4299,8 +5973,9 @@
       },
       "constraints": "`as` is `'p'` or `'span'` only. Sets no margin; space paragraphs with `<VStack gap>`. Headings, labels and links have their own components",
       "category": "Layout Primitives",
-      "antiPatternAvoid": "A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-text-secondary)' }}>` or a styled `<span>` for secondary text",
+      "antiPatternAvoid": "A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-color-text-muted)' }}>` or a styled `<span>` for secondary text",
       "antiPatternInstead": "`<Text size=\"sm\" tone=\"secondary\">`, or `<Text as=\"span\" ...>` inline",
+      "antiPatternDetect": "Grep for `<p style=` and `<span style=` carrying `fontSize` or a `color`; read each match",
       "description": "Themed paragraph or inline text: size, tone, weight and status color from theme tokens, never literal styles"
     },
     {
@@ -4312,21 +5987,60 @@
           "description": "Field name. Auto-inherited from parent `<FormField>` if omitted."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "overrides": {
-          "type": "Partial<InputSliceState> & { subtheme?: SubthemeName }",
+          "type": "InputSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for padding and border width. Shared with `<Input>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
           "description": "Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row."
+        },
+        "font": {
+          "type": "'sans' | 'mono'",
+          "default": "'sans'",
+          "description": "Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for JSON, code and similar; `'sans'` leaves the control's usual font."
+        },
+        "autosize": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Grow with the content between `minRows` and `maxRows`, then scroll. Uses CSS `field-sizing: content` where the browser supports it, else sets the height once per value change. Turns off the manual resize handle."
+        },
+        "minRows": {
+          "type": "number",
+          "default": "the `rows` value",
+          "description": "Smallest height in rows when `autosize` is on."
+        },
+        "maxRows": {
+          "type": "number",
+          "description": "Tallest height in rows when `autosize` is on; the field scrolls beyond it. Unbounded when omitted."
+        },
+        "showCount": {
+          "type": "boolean",
+          "default": "false",
+          "description": "With `maxLength`, shows a \"12 / 280\" counter under the field. It is part of the field's `aria-describedby`, and turns the error color at the limit. A polite live region announces once when the length reaches `countWarningAt` and once at the limit, never per keystroke. Has no effect without `maxLength`."
+        },
+        "countWarningAt": {
+          "type": "number",
+          "default": "0.9",
+          "description": "Fraction of `maxLength` (0 to 1) at which the \"approaching the limit\" announcement fires."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
-      "description": "Multi-line text input bound to Form context, sized and themed like Input"
+      "description": "Multi-line text input bound to Form context, sized and themed like Input, with optional autosize and character count"
     },
     {
       "name": "ThemeEditor",
@@ -4340,6 +6054,10 @@
         "themeManagementSlot": {
           "type": "ReactNode",
           "description": "Replaces the entire built-in Save & Load Themes toolbar (presets,\nsave/load library, export/import) with your own UI, in the same\nheader position — for an app that wants different theme-selection/\npersistence UX than the bundled one (e.g. a picker styled to match a\nmarketing site, or backed by the app's own account system instead of\n`localStorage`). `themeManagement` is ignored while this is set: you\nown this area completely, all-or-nothing, rather than mixing built-in\nand custom pieces.\n\nNothing is threaded through as a render prop — every piece the\nbuilt-in toolbar itself is built from is already public API your own\nslot component can call directly: `presetThemes` (`theme/\npresetThemes.ts`) for the bundled swatches, `useTheme()` plus\n`captureThemeSnapshot`/`applyThemeSnapshot` (`theme/\nthemePersistence.ts`) to read/write the live theme, and `theme/\nthemeLibrary.ts`/`theme/themeFileTransfer.ts` for the same\nlocalStorage save/load and file export/import the default toolbar\nuses."
+        },
+        "sliceControls": {
+          "type": "Record<string, (state: any, onChange: (next: any) => void) => ReactNode>",
+          "description": "Editor controls for app-specific slices, keyed by the slice's own `id`:\n`(state, onChange) => ReactNode`, where `onChange` takes a patch of group\npatches (`{ hue: setTo(...) }`). A slice registered with `globalThemeSliceRegistry` appears in its\n`category` section when it has a control here or in the built-in set; this\nprop wins over a built-in control with the same id. Nothing global is\nmutated, so the control UI stays out of bundles that never render the editor."
         }
       },
       "category": "Form Controls",
@@ -4400,14 +6118,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll a segmented time input (separate hour/minute/second `<input>`s with manual tab-order and validation)",
       "antiPatternInstead": "Use `<TimeField>` with an `@internationalized/date` `Time` value — individually keyboard-editable segments come for free",
+      "antiPatternDetect": "Grep for separate hour/minute/second `<input>`s, or `<input type=\"time\">` (the latter is also covered by lint rule `prefer-toolcrib-component`); read each match",
       "description": "Segmented time input (hour/minute/second, individually keyboard-editable) built on React Aria Components"
     },
     {
@@ -4436,15 +6172,28 @@
           "description": "If true, the toggle is non-interactive."
         },
         "overrides": {
-          "type": "Partial<ToggleSliceState>",
+          "type": "ToggleSlicePatch",
           "description": "Per-instance override for padding density. Shared with `<ToggleGroup>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
           "description": "Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Two-state pressed/unpressed button, standalone (see ToggleGroup for a connected set)"
     },
@@ -4483,7 +6232,7 @@
           "description": "If true, every option is disabled."
         },
         "overrides": {
-          "type": "Partial<ToggleSliceState>",
+          "type": "ToggleSlicePatch",
           "description": "Per-instance override for padding density. Shared with `<Toggle>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -4500,6 +6249,15 @@
           "description": "Accessible name for the whole group (the root's `role=\"radiogroup\"`\nor `role=\"group\"`) — e.g. \"Row density\" for a set of density options. Distinct\nfrom each option's own accessible name (its `label`), the same way a\nnative `<fieldset><legend>` names the group without repeating into\nevery `<input>` inside it."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Connected button set for single or multiple selection, data-driven"
     },
@@ -4526,11 +6284,11 @@
             "description": "Button size controlling padding and font-size."
           },
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Override padding using the theme padding token scale."
           },
           "cornerRadiusMode": {
-            "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+            "type": "CornerRadiusMode",
             "description": "Override corner radius using the theme radius token scale."
           },
           "leadingIcon": {
@@ -4554,7 +6312,7 @@
             "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
           },
           "overrides": {
-            "type": "Partial<ButtonSliceState>",
+            "type": "ButtonSlicePatch",
             "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
           }
         }
@@ -4564,15 +6322,15 @@
       },
       "props": {
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (unused, reserved)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "orientation": {
@@ -4581,7 +6339,7 @@
           "description": "Arrow-key axis for the roving-tabindex group the toolbar root\nestablishes. Only affects children rendered via `<Toolbar.Button>` —\narbitrary children (a plain `<Button>`, a `<Select>`, a `<Tooltip>`\ntrigger) never joined the group in the first place, so they keep normal\ntab order regardless of this setting."
         },
         "overrides": {
-          "type": "Partial<ToolbarSliceState>",
+          "type": "ToolbarSlicePatch",
           "description": "Per-instance override for the gap within each slot (`Toolbar.Left`/`.Center`/`.Right`)."
         }
       },
@@ -4624,12 +6382,28 @@
           "description": "Delay in milliseconds before the tooltip appears on hover."
         },
         "overrides": {
-          "type": "Partial<TooltipSliceState>",
+          "type": "TooltipSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for theme (dark/light/accent) and size."
         }
       },
       "category": "Overlays",
       "description": "Hover/focus tooltip wrapping a child trigger element"
+    },
+    {
+      "name": "TooltipGroup",
+      "import": "import { TooltipGroup } from '#toolcrib'",
+      "props": {
+        "timeout": {
+          "type": "number",
+          "default": "400",
+          "description": "How long (ms) the group stays warm after its last tooltip closes; within\nthat window, the next tooltip in the group opens with no delay."
+        }
+      },
+      "childComponents": [
+        "Tooltip"
+      ],
+      "category": "Overlays",
+      "description": "Groups adjacent tooltips so that once one is open, its neighbours open instantly with no re-run delay or animation"
     },
     {
       "name": "Tree",
@@ -4669,14 +6443,24 @@
           "description": "Called whenever selection changes, whether controlled or uncontrolled."
         },
         "overrides": {
-          "type": "Partial<TreeSliceState>",
+          "type": "TreeSlicePatch",
           "description": "Per-instance overrides for indent and row spacing."
+        },
+        "aria-label": {
+          "type": "string",
+          "default": "the locale's `tree.treeLabel` (\"Tree\")",
+          "description": "Accessible name of the tree. Give each tree on a page its own."
+        },
+        "aria-labelledby": {
+          "type": "string",
+          "description": "Id of an element that names the tree; wins over `aria-label`."
         }
       },
       "constraints": "Rendered as a flat, single-level DOM list with `aria-level`/`aria-setsize`/`aria-posinset` conveying hierarchy (not nested `role=\"group\"` elements) — a WAI-ARIA-APG-accepted alternative that keeps each visible row independently wrappable in `<DeferredContent>` for large trees",
       "category": "Data Display",
       "antiPatternAvoid": "Hand-roll a nested list's expand/collapse with `useState` per node, or a custom keydown handler for arrow-key navigation",
       "antiPatternInstead": "Use `<Tree>` — full WAI-ARIA Treeview keyboard nav (arrows, Home/End, type-ahead) and `aria-expanded`/`aria-level`/`aria-selected` come for free",
+      "antiPatternDetect": "Grep for recursive list rendering with an `expanded` flag per node, and for `ArrowDown`/`ArrowRight` in a keydown handler; read each match",
       "description": "Data-driven tree view with expand/collapse, single selection, and full WAI-ARIA Treeview keyboard navigation"
     },
     {
@@ -4690,7 +6474,7 @@
         },
         "borderRadius": {
           "type": "string",
-          "default": "'var(--ai-radius-md, 0.375rem)'",
+          "default": "'var(--ai-radius-md)'",
           "description": "Override border radius for the outer corners."
         }
       },
@@ -4713,6 +6497,7 @@
       "category": "Overlays",
       "antiPatternAvoid": "Build a bespoke fullscreen image lightbox, independent of `<Modal>`",
       "antiPatternInstead": "Use `<Viewer>` — composes `<ViewerContent>` inside `<Modal>` automatically; nested inside another `<Modal>`, Escape closes only the `<Viewer>`, not the parent",
+      "antiPatternDetect": "Grep for a full-screen overlay `<div>` (`position: fixed` with `inset: 0`) showing an enlarged `<img>`; read each match",
       "description": "Fullscreen media lightbox — composes ViewerContent inside Modal"
     },
     {
@@ -4746,13 +6531,14 @@
           "description": "When provided, renders a close affordance (an in-content close button)\nthat calls this on click. Omit entirely for a standalone/inline embed\nwith nothing to close. `<Viewer>` wires this to `<Modal>`'s own\n`onOpenChange`; `ViewerContent` itself never listens for Escape — that's\nthe host's job, not content's."
         },
         "overrides": {
-          "type": "Partial<ViewerSliceState> & { subtheme?: SubthemeName }",
+          "type": "ViewerSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for nav button size and caption placement."
         }
       },
       "category": "Overlays",
       "antiPatternAvoid": "Weld a media viewer's zoom/pan/nav content directly to one specific overlay component",
       "antiPatternInstead": "Use `<ViewerContent>` on its own — zero overlay chrome of its own, host it inside `<Modal>` (`<Viewer>`), `<Drawer>`, `<Popup>`, or directly inline",
+      "antiPatternDetect": "Grep for zoom/pan state (`scale`, `translate`) defined inside a single overlay component rather than a separate content part; read each match",
       "description": "Media viewer content — zoom/pan and prev/next navigation, no overlay chrome of its own; host it inside a `<Modal>` (see `<Viewer>`), `<Drawer>`, `<Popup>`, or directly inline, of your choosing"
     },
     {
@@ -4782,15 +6568,15 @@
           "description": "Main-axis distribution."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (affects gap sizing)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "wrap": {
@@ -4801,6 +6587,97 @@
       },
       "category": "Layout Primitives",
       "description": "Vertical flex column layout primitive"
+    },
+    {
+      "name": "VuMeter",
+      "import": "import { VuMeter } from '#toolcrib'",
+      "props": {
+        "level": {
+          "type": "number",
+          "required": true,
+          "description": "Level from 0 to 1. Out-of-range values are clamped."
+        },
+        "holdPeak": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Hold the highest level as a peak marker. The marker falls back to the current level on the first `level` update after 3 s; it does not decay on a timer, so a meter whose `level` stops changing keeps its last peak."
+        },
+        "pressure": {
+          "type": "number",
+          "description": "Red band along the bottom, from 0 to 1: how far something is behind (a backlog). Omitted shows no band."
+        },
+        "mark": {
+          "type": "number",
+          "description": "A fixed tick on the scale, from 0 to 1 (a limit, or a reference share). Omitted shows none."
+        },
+        "led": {
+          "type": "boolean",
+          "description": "Latching alarm LED: lit when true, dim when false, absent when omitted."
+        },
+        "zone": {
+          "type": "'ok' | 'warn' | 'error'",
+          "default": "'ok'",
+          "description": "Colours the readout: `warn` and `error` use the warning and error subtheme text colours."
+        },
+        "value": {
+          "type": "string",
+          "description": "Readout beside the scale (for example \"1.2k pkt/s\"). Omitted shows none."
+        },
+        "size": {
+          "type": "'md' | 'sm'",
+          "default": "'md'",
+          "description": "`sm` is a compact cell for rows and strips."
+        },
+        "scale": {
+          "type": "boolean",
+          "default": "true",
+          "description": "Show the scale. `false` leaves only the LED and readout."
+        },
+        "kind": {
+          "type": "'level' | 'share'",
+          "default": "'level'",
+          "description": "`level` fills green, amber, red by position on the scale. `share` shows a part of a whole in one neutral colour,\nsince a big share is no alarm; `mark` is then where the whole sits."
+        },
+        "live": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Smooth the fill and the peak marker (live data). Off for static values."
+        },
+        "fill": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Stretch the scale to the free width of the row instead of the fixed scale width."
+        },
+        "framed": {
+          "type": "boolean",
+          "default": "true",
+          "description": "Draw the outline-button frame and padding. Turn it off inside a cell that already has its own frame."
+        },
+        "dimmed": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Fade the meter, for example for a muted source."
+        },
+        "label": {
+          "type": "string",
+          "required": true,
+          "description": "Accessible name for the `role=\"meter\"` element. Required, as on `<Meter>`: a meter has no text content ARIA can\nderive a name from."
+        },
+        "title": {
+          "type": "string",
+          "description": "Tooltip text. Also spoken as the value when there is no `valueText`."
+        },
+        "valueText": {
+          "type": "string",
+          "description": "Spoken value for assistive technology. Falls back to `title`, then to the `value` readout. While the alarm `led`\nis lit, the alarm is announced with it (the LED itself is decorative)."
+        },
+        "overrides": {
+          "type": "VuMeterSlicePatch",
+          "description": "Per-instance override of the meter's theme values (scale thickness)."
+        }
+      },
+      "category": "Data Display",
+      "description": "Live level meter: a scale with peak hold, backlog band, limit mark, alarm LED and readout, framed like a Button"
     }
   ],
   "manifestSplit": {
@@ -5154,7 +7031,7 @@
       "label": {
         "type": "ReactNode",
         "required": true,
-        "description": "Label text — hidden (not just visually truncated) while the sidebar is collapsed, so only `icon` remains."
+        "description": "Label text — visually hidden while the sidebar is collapsed (only `icon` shows) but kept in the DOM, so it stays the link's accessible name."
       },
       "icon": {
         "type": "ReactNode",

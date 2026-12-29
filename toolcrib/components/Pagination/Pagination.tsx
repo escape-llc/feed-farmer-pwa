@@ -6,6 +6,7 @@ import { Button } from '../Form/FormComponents';
 import { useStableId } from '../shared/useStableId';
 import { usePagination } from '../shared/usePagination';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 import { type SquareCornerOption } from '../Card/Card';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
@@ -35,7 +36,7 @@ function buildPageTokens(currentPage: number, totalPages: number): PageToken[] {
   return tokens;
 }
 
-export interface PaginationProps {
+export interface PaginationProps extends DataAttributes {
   /** Unique identifier for `pagination:changed` event bus payloads. Auto-generated if omitted. */
   id?: string;
   /** Total number of items being paged across (not the number of pages). */
@@ -62,6 +63,7 @@ export interface PaginationProps {
  * @manifestCategory Form Controls
  * @manifestAntiPatternAvoid Hand-roll page-index math (clamping, prev/next, page-size resets)
  * @manifestAntiPatternInstead Use `<Pagination>` — same controlled/uncontrolled `page`/`defaultPage`/`onPageChange` contract as `<DataTable>`'s own paging
+ * @manifestAntiPatternDetect Grep for `pageSize`/`page` state with hand-written clamping (`Math.min`/`Math.max`) and prev/next buttons; read each match
  */
 export const Pagination: React.FC<PaginationProps> = ({
   id: propId,
@@ -71,6 +73,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   defaultPage,
   onPageChange,
   size = 'sm',
+  ...rest
 }) => {
   const id = useStableId(propId, 'pagination');
   const strings = useLocaleStrings().pagination;
@@ -125,13 +128,13 @@ export const Pagination: React.FC<PaginationProps> = ({
   };
 
   return (
-    <nav aria-label={strings.navLabel} onKeyDown={handleKeyDown}>
+    <nav {...pickDataAttributes(rest)} aria-label={strings.navLabel} onKeyDown={handleKeyDown}>
       <UIGroup>
         <Button
           variant="outline"
           size={size}
           onClick={() => goToPage(currentPage - 1)}
-          disabled={currentPage === 1}
+          aria-disabled={currentPage === 1 ? true : undefined}
           aria-label={strings.previousPage}
           squareCorners={prevSquareCorners}
         >
@@ -161,7 +164,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           variant="outline"
           size={size}
           onClick={() => goToPage(currentPage + 1)}
-          disabled={currentPage === totalPages}
+          aria-disabled={currentPage === totalPages ? true : undefined}
           aria-label={strings.nextPage}
           squareCorners={nextSquareCorners}
         >

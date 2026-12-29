@@ -31,6 +31,7 @@ import { UIGroupThemeSlice } from '../components/UIGroup/UIGroupSlice';
 import { ToolbarThemeSlice } from '../components/Toolbar/ToolbarSlice';
 import { AppShellThemeSlice } from '../components/AppShell/AppShellSlice';
 import { TypographyThemeSlice } from './typography';
+import { ViewportThemeSlice } from './viewport';
 import { TreeThemeSlice } from '../components/Tree/TreeSlice';
 import { RatingThemeSlice } from '../components/Rating/RatingSlice';
 import { SidebarThemeSlice } from '../components/Sidebar/SidebarSlice';
@@ -50,6 +51,7 @@ import { ChartThemeSlice } from '../components/Chart/ChartSlice';
 import { LivingColorThemeSlice } from './livingColor';
 import { TextThemeSlice } from '../components/Text/TextSlice';
 import { KbdThemeSlice } from '../components/Kbd/KbdSlice';
+import { VuMeterThemeSlice } from '../components/VuMeter/VuMeterSlice';
 
 // Extracted from themeContext.tsx (a 'use client' file) so a Server
 // Component can populate the same global registry without pulling in
@@ -60,55 +62,81 @@ import { KbdThemeSlice } from '../components/Kbd/KbdSlice';
 // client function from the server"). Both themeContext.tsx and
 // serverThemeCSS.ts import this module purely for its side effect
 // (`import './registerThemeSlices'`) -- whichever loads first populates
-// the registry for both, so nothing here needs its own export.
-globalThemeSliceRegistry.register(PaddingThemeSlice);
-globalThemeSliceRegistry.register(MarginThemeSlice);
-globalThemeSliceRegistry.register(RadiusThemeSlice);
-globalThemeSliceRegistry.register(ShadowThemeSlice);
-globalThemeSliceRegistry.register(DataTableThemeSlice);
-globalThemeSliceRegistry.register(AnimationThemeSlice);
-globalThemeSliceRegistry.register(TabThemeSlice);
-globalThemeSliceRegistry.register(DrawerThemeSlice);
-globalThemeSliceRegistry.register(AccordionThemeSlice);
-globalThemeSliceRegistry.register(CardThemeSlice);
-globalThemeSliceRegistry.register(TooltipThemeSlice);
-globalThemeSliceRegistry.register(ButtonThemeSlice);
-globalThemeSliceRegistry.register(InputThemeSlice);
-globalThemeSliceRegistry.register(ToggleControlThemeSlice);
-globalThemeSliceRegistry.register(SelectThemeSlice);
-globalThemeSliceRegistry.register(RadioGroupThemeSlice);
-globalThemeSliceRegistry.register(SliderThemeSlice);
-globalThemeSliceRegistry.register(ModalThemeSlice);
-globalThemeSliceRegistry.register(AlertDialogThemeSlice);
-globalThemeSliceRegistry.register(PopupThemeSlice);
-globalThemeSliceRegistry.register(ToastThemeSlice);
-globalThemeSliceRegistry.register(DropdownMenuThemeSlice);
-globalThemeSliceRegistry.register(ContextMenuThemeSlice);
-globalThemeSliceRegistry.register(ProgressThemeSlice);
-globalThemeSliceRegistry.register(SeparatorThemeSlice);
-globalThemeSliceRegistry.register(AvatarThemeSlice);
-globalThemeSliceRegistry.register(ToggleThemeSlice);
-globalThemeSliceRegistry.register(CollapsibleThemeSlice);
-globalThemeSliceRegistry.register(UIGroupThemeSlice);
-globalThemeSliceRegistry.register(ToolbarThemeSlice);
-globalThemeSliceRegistry.register(AppShellThemeSlice);
-globalThemeSliceRegistry.register(TypographyThemeSlice);
-globalThemeSliceRegistry.register(TreeThemeSlice);
-globalThemeSliceRegistry.register(RatingThemeSlice);
-globalThemeSliceRegistry.register(SidebarThemeSlice);
-globalThemeSliceRegistry.register(StepperThemeSlice);
-globalThemeSliceRegistry.register(DatePickerThemeSlice);
-globalThemeSliceRegistry.register(BreadcrumbThemeSlice);
-globalThemeSliceRegistry.register(CarouselThemeSlice);
-globalThemeSliceRegistry.register(ComboboxThemeSlice);
-globalThemeSliceRegistry.register(CommandPaletteThemeSlice);
-globalThemeSliceRegistry.register(FileUploadThemeSlice);
-globalThemeSliceRegistry.register(GalleryThemeSlice);
-globalThemeSliceRegistry.register(HoverCardThemeSlice);
-globalThemeSliceRegistry.register(LabelThemeSlice);
-globalThemeSliceRegistry.register(ScrollAreaThemeSlice);
-globalThemeSliceRegistry.register(ViewerThemeSlice);
-globalThemeSliceRegistry.register(ChartThemeSlice);
-globalThemeSliceRegistry.register(LivingColorThemeSlice);
-globalThemeSliceRegistry.register(TextThemeSlice);
-globalThemeSliceRegistry.register(KbdThemeSlice);
+// the registry for both.
+//
+// Registration is a function call, not a module-scope statement (#1033): a
+// module-scope `register(...)` runs for every consumer that merely imports the
+// `#toolcrib` barrel, so a bundler can't drop this file or the ~50 slices it
+// imports even when no ThemeProvider is ever rendered. Every reader of the
+// registry calls `ensureThemeSlicesRegistered()` first -- ThemeProvider's
+// initialisation, computeServerThemeCSS, ThemeEditor -- and it is idempotent.
+// An app registers its own slices at module scope (CORE.md), which now runs
+// BEFORE this. To keep the import-time behaviour (built-ins first, app slices
+// after them and winning on a shared id or CSS variable), the slices already
+// in the registry are re-registered after the built-ins, which moves them to
+// the end (`ThemeSliceRegistry.register`).
+let registered = false;
+
+export function ensureThemeSlicesRegistered(): void {
+  if (registered) return;
+  registered = true;
+  const appSlices = globalThemeSliceRegistry.getAll();
+  registerBuiltInSlices();
+  for (const slice of appSlices) globalThemeSliceRegistry.register(slice);
+}
+
+function registerBuiltInSlices(): void {
+  globalThemeSliceRegistry.register(PaddingThemeSlice);
+  globalThemeSliceRegistry.register(MarginThemeSlice);
+  globalThemeSliceRegistry.register(RadiusThemeSlice);
+  globalThemeSliceRegistry.register(ShadowThemeSlice);
+  globalThemeSliceRegistry.register(DataTableThemeSlice);
+  globalThemeSliceRegistry.register(AnimationThemeSlice);
+  globalThemeSliceRegistry.register(TabThemeSlice);
+  globalThemeSliceRegistry.register(DrawerThemeSlice);
+  globalThemeSliceRegistry.register(AccordionThemeSlice);
+  globalThemeSliceRegistry.register(CardThemeSlice);
+  globalThemeSliceRegistry.register(TooltipThemeSlice);
+  globalThemeSliceRegistry.register(ButtonThemeSlice);
+  globalThemeSliceRegistry.register(InputThemeSlice);
+  globalThemeSliceRegistry.register(ToggleControlThemeSlice);
+  globalThemeSliceRegistry.register(SelectThemeSlice);
+  globalThemeSliceRegistry.register(RadioGroupThemeSlice);
+  globalThemeSliceRegistry.register(SliderThemeSlice);
+  globalThemeSliceRegistry.register(ModalThemeSlice);
+  globalThemeSliceRegistry.register(AlertDialogThemeSlice);
+  globalThemeSliceRegistry.register(PopupThemeSlice);
+  globalThemeSliceRegistry.register(ToastThemeSlice);
+  globalThemeSliceRegistry.register(DropdownMenuThemeSlice);
+  globalThemeSliceRegistry.register(ContextMenuThemeSlice);
+  globalThemeSliceRegistry.register(ProgressThemeSlice);
+  globalThemeSliceRegistry.register(SeparatorThemeSlice);
+  globalThemeSliceRegistry.register(AvatarThemeSlice);
+  globalThemeSliceRegistry.register(ToggleThemeSlice);
+  globalThemeSliceRegistry.register(CollapsibleThemeSlice);
+  globalThemeSliceRegistry.register(UIGroupThemeSlice);
+  globalThemeSliceRegistry.register(ToolbarThemeSlice);
+  globalThemeSliceRegistry.register(AppShellThemeSlice);
+  globalThemeSliceRegistry.register(TypographyThemeSlice);
+  globalThemeSliceRegistry.register(ViewportThemeSlice);
+  globalThemeSliceRegistry.register(TreeThemeSlice);
+  globalThemeSliceRegistry.register(RatingThemeSlice);
+  globalThemeSliceRegistry.register(SidebarThemeSlice);
+  globalThemeSliceRegistry.register(StepperThemeSlice);
+  globalThemeSliceRegistry.register(DatePickerThemeSlice);
+  globalThemeSliceRegistry.register(BreadcrumbThemeSlice);
+  globalThemeSliceRegistry.register(CarouselThemeSlice);
+  globalThemeSliceRegistry.register(ComboboxThemeSlice);
+  globalThemeSliceRegistry.register(CommandPaletteThemeSlice);
+  globalThemeSliceRegistry.register(FileUploadThemeSlice);
+  globalThemeSliceRegistry.register(GalleryThemeSlice);
+  globalThemeSliceRegistry.register(HoverCardThemeSlice);
+  globalThemeSliceRegistry.register(LabelThemeSlice);
+  globalThemeSliceRegistry.register(ScrollAreaThemeSlice);
+  globalThemeSliceRegistry.register(ViewerThemeSlice);
+  globalThemeSliceRegistry.register(ChartThemeSlice);
+  globalThemeSliceRegistry.register(LivingColorThemeSlice);
+  globalThemeSliceRegistry.register(TextThemeSlice);
+  globalThemeSliceRegistry.register(KbdThemeSlice);
+  globalThemeSliceRegistry.register(VuMeterThemeSlice);
+}

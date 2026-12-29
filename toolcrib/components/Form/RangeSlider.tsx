@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useContext, useId, useState } from 'react';
+import React, { useContext, useEffect, useId, useState } from 'react';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { aiBus } from '../../eventBus/eventBus';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSeparation } from '../../theme/SurfaceContext';
 import { FieldContext } from './FieldContext';
-import { SliderThemeSlice, type SliderSliceState } from './SliderSlice';
-import { sliderRootStyle, sliderControlStyle, SLIDER_TRACK_STYLE, SLIDER_RANGE_STYLE, sliderThumbStyle } from './sliderStyles';
+import { useOptionalFormContext } from './FormContext';
+import { useFieldInvalid } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
+import { sliderGrouped, type SliderSlicePatch } from './SliderSlice';
+import { sliderRootStyle, sliderControlStyle, sliderTrackStyle, sliderRangeStyle, sliderThumbStyle, type SliderOrientation } from './sliderStyles';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 
 /**
@@ -19,7 +23,7 @@ import { useLocaleStrings } from '../Locale/LocaleContext';
  * overload, so neither component's value type, nor `slider:changed`'s
  * payload, has to be narrowed by every consumer.
  */
-export interface RangeSliderProps {
+export interface RangeSliderProps extends DataAttributes {
   /** Element id, applied to the lower thumb. Auto-derived from `name` (or the inherited `<FormField>` name) if omitted. Each thumb is named through `aria-labelledby` (see `aria-label`). */
   id?: string;
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. Used in event bus payloads. */
@@ -49,10 +53,26 @@ export interface RangeSliderProps {
    * Maximum" — since two thumbs can't share one `<label htmlFor>`.
    */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. Applied to both thumbs. */
+  'aria-describedby'?: string;
   /** Per-thumb name suffixes. @default the locale's `rangeSlider.minimum` / `rangeSlider.maximum` */
   thumbLabels?: [string, string];
-  /** Per-instance overrides for track height and thumb size. Shared with `<Slider>`. */
-  overrides?: Partial<SliderSliceState>;
+  /**
+   * Direction of travel. A vertical slider fills the height of its container
+   * (give the parent a height) and is 1.25rem wide; arrow keys follow the
+   * orientation. @default 'horizontal'
+   */
+  orientation?: SliderOrientation;
+  /**
+   * Sets each thumb's spoken value (`aria-valuetext`) from its numeric value and
+   * index (0 = lower, 1 = upper), e.g. to add a unit: `(v) => `$${v}``.
+   * Without it each thumb announces the plain number.
+   */
+  getAriaValueText?: (value: number, index: number) => string;
+  /** Per-instance overrides for track height, thumb size and shape, and detent ticks. Shared with `<Slider>`. */
+  overrides?: SliderSlicePatch;
 }
 
 const sameRange = (a: [number, number] | undefined, b: [number, number] | undefined) =>
@@ -61,11 +81,13 @@ const sameRange = (a: [number, number] | undefined, b: [number, number] | undefi
 /**
  * @manifest Two-thumb range control (lower/upper bound) built on Base UI Slider, styled identically to Slider
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
 export const RangeSlider: React.FC<RangeSliderProps> = ({
   id,
   name: propName,
-  value,
+  value: externalValue,
   min = 0,
   max = 100,
   defaultValue,
@@ -75,12 +97,29 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
   disabled: disabledProp = false,
   commitOnRelease = false,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   thumbLabels,
+  orientation = 'horizontal',
+  getAriaValueText,
   overrides,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const name = propName || fieldCtx.name || '';
+  const isError = useFieldInvalid(name, ariaInvalid);
+  // Bound to its Form field like Slider (see there).
+  const formContext = useOptionalFormContext();
+  const registerField = formContext?.registerField;
+  const isFormBound = !!(name && formContext);
+  useEffect(() => {
+    if (name && registerField) registerField(name, defaultValue ?? [min, max]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a seed is read once, like any default
+  }, [name, registerField]);
+  const formValue = isFormBound ? (formContext!.values[name] as [number, number] | undefined) : undefined;
+  // Before the seed commits, formValue is undefined and the local buffer renders.
+  const value = externalValue !== undefined ? externalValue : isFormBound ? formValue : undefined;
   const effectiveId = id ?? (name || undefined);
   const strings = useLocaleStrings().rangeSlider;
   const [lowerLabel, upperLabel] = thumbLabels ?? [strings.minimum, strings.maximum];
@@ -97,10 +136,22 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     setLocalValue(value);
   }
   const currentVal = commitOnRelease ? localValue : (value ?? localValue);
-  const sliderVars = getSparseVariables(SliderThemeSlice, overrides ?? {});
-  useInjectInteractionStyles();
+  const { vars: sliderVars } = useInstanceScopedOverrides(sliderGrouped, overrides);
+  const separation = useSeparation();
+
+  // Each thumb points at the FormField error it's invalid for (see Slider).
+  const mergedDescribedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
+  const describedBy = mergedDescribedBy ? { 'aria-describedby': mergedDescribedBy } : {};
+  // Spread only when set: an explicit undefined would override Base UI's own.
+  const valueText = getAriaValueText
+    ? { getAriaValueText: (_formatted: string, v: number, i: number) => getAriaValueText(v, i) }
+    : {};
 
   const commitValue = (newVal: [number, number]) => {
+    if (isFormBound) {
+      formContext!.setFieldValue(name, newVal);
+      formContext!.setFieldTouched(name, true);
+    }
     if (onChange) onChange(newVal);
     aiBus.emit('rangeslider:changed', { name, value: newVal });
   };
@@ -118,6 +169,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       <span id={`${baseId}-lower`} hidden>{lowerLabel}</span>
       <span id={`${baseId}-upper`} hidden>{upperLabel}</span>
       <BaseSlider.Root
+        {...pickDataAttributes(rest)}
         value={currentVal}
         onValueChange={(vals) => {
           const next: [number, number] = [vals[0], vals[1]];
@@ -129,25 +181,32 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
         max={max}
         step={step}
         minStepsBetweenValues={minStepsBetweenThumbs}
+        orientation={orientation}
         disabled={disabled}
-        style={sliderRootStyle(disabled, sliderVars)}
+        style={sliderRootStyle(disabled, sliderVars, orientation)}
       >
-        <BaseSlider.Control style={sliderControlStyle(disabled)}>
-          <BaseSlider.Track style={SLIDER_TRACK_STYLE}>
-            <BaseSlider.Indicator style={SLIDER_RANGE_STYLE} />
+        <BaseSlider.Control style={sliderControlStyle(disabled, orientation)}>
+          <BaseSlider.Track style={sliderTrackStyle(isError, orientation, step > 0 ? (max - min) / step : undefined, separation)}>
+            <BaseSlider.Indicator style={sliderRangeStyle(orientation)} />
             {/* index: required for a multi-thumb slider to render on the server. */}
             <BaseSlider.Thumb
               index={0}
               id={effectiveId}
               aria-labelledby={labelledBy(`${baseId}-lower`)}
+              aria-invalid={isError || undefined}
+              {...describedBy}
+              {...valueText}
               className="ai-focus-ring"
-              style={sliderThumbStyle(disabled)}
+              style={sliderThumbStyle(disabled, orientation)}
             />
             <BaseSlider.Thumb
               index={1}
               aria-labelledby={labelledBy(`${baseId}-upper`)}
+              aria-invalid={isError || undefined}
+              {...describedBy}
+              {...valueText}
               className="ai-focus-ring"
-              style={sliderThumbStyle(disabled)}
+              style={sliderThumbStyle(disabled, orientation)}
             />
           </BaseSlider.Track>
         </BaseSlider.Control>

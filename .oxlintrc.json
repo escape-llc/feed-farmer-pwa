@@ -1,8 +1,50 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "oxc"],
+  "plugins": [
+    "react",
+    "oxc"
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "toolcrib/no-unexplained-zindex": "error",
+    "toolcrib/no-computed-prop-before-spread": "error",
+    "toolcrib/no-missing-use-client": "error",
+    "toolcrib/no-frozen-controlled-prop": "error",
+    "toolcrib/prefer-toolcrib-component": "error",
+    "toolcrib/no-literal-style-values": "error",
+    "toolcrib/no-manual-theme-vars": "error",
+    "toolcrib/no-color-scheme-sniffing": "error",
+    "toolcrib/no-style-props-on-components": "error",
+    "toolcrib/manifest-constraints": "error",
+    "toolcrib/no-raw-observer": "error"
+  },
+  "jsPlugins": [
+    "./toolcrib/eslint-rules/index.js"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "toolcrib/**"
+      ],
+      "rules": {
+        "toolcrib/no-unexplained-zindex": "off",
+        "toolcrib/no-computed-prop-before-spread": "off",
+        "toolcrib/no-missing-use-client": "off",
+        "toolcrib/no-frozen-controlled-prop": "off",
+        "toolcrib/prefer-toolcrib-component": "off",
+        "toolcrib/no-literal-style-values": "off",
+        "toolcrib/no-manual-theme-vars": "off",
+        "toolcrib/no-color-scheme-sniffing": "off",
+        "toolcrib/no-style-props-on-components": "off",
+        "toolcrib/manifest-constraints": "off",
+        "toolcrib/no-raw-observer": "off"
+      }
+    }
+  ]
 }

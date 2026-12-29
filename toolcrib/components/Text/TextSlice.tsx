@@ -1,74 +1,76 @@
 import { type ThemeSlice } from '../../theme/slice';
+import { defineGroupedSlice, type SliceState, type SlicePatch } from '../../theme/groupedSlice';
+import { css } from '../../theme/cssKinds';
+import { type Size3 } from '../../theme/scale';
+import { choiceGroup } from '../../theme/groups/choiceGroup';
 
 declare module '../../theme/sliceStateMap' {
   interface ToolcribSliceStateMap {
     text: Partial<TextSliceState>;
+  }
+  interface ToolcribSlicePatchMap {
+    text: TextSlicePatch;
   }
 }
 
 /** @barrelExport */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 /** @barrelExport */
-export type TextScale = 'compact' | 'normal' | 'large';
+export type TextScale = Size3;
 
-export interface TextSliceState {
-  /** How big the whole `<Text>` size ramp runs, relative to the master font size. */
-  scale: TextScale;
-}
+// The font ladder variable (`--ai-font-size-<step>`, which follows the live
+// master font size) x this slice's own scale factor, applied once.
+const SCALE_FACTOR: Record<TextScale, number> = { sm: 0.9, md: 1, lg: 1.125 };
 
-export interface TextCSSVariables extends Record<string, string> {
-  '--ai-text-size-xs': string;
-  '--ai-text-size-sm': string;
-  '--ai-text-size-md': string;
-  '--ai-text-size-lg': string;
-  '--ai-text-size-xl': string;
-  '--ai-text-font-mono': string;
-}
+const size = (factor: number, s: TextSize) =>
+  css.length(factor === 1 ? `var(--ai-font-size-${s})` : `calc(var(--ai-font-size-${s}) * ${factor})`);
 
-export const defaultTextState: TextSliceState = {
-  scale: 'normal',
-};
+/** How big the whole `<Text>` size ramp runs, relative to the master font size: one choice driving all five ramp variables. */
+const scale = /* @__PURE__ */ choiceGroup({
+  field: 'scale',
+  vars: {
+    '--ai-text-size-xs': 'length',
+    '--ai-text-size-sm': 'length',
+    '--ai-text-size-md': 'length',
+    '--ai-text-size-lg': 'length',
+    '--ai-text-size-xl': 'length',
+  },
+  options: ['sm', 'md', 'lg'],
+  defaultOption: 'md',
+  emit: (option) => {
+    const factor = SCALE_FACTOR[option];
+    return {
+      '--ai-text-size-xs': size(factor, 'xs'),
+      '--ai-text-size-sm': size(factor, 'sm'),
+      '--ai-text-size-md': size(factor, 'md'),
+      '--ai-text-size-lg': size(factor, 'lg'),
+      '--ai-text-size-xl': size(factor, 'xl'),
+    };
+  },
+});
 
-// rem, so the whole ramp already tracks the Typography slice's master font
-// size; `scale` only stretches or tightens the ramp around it. The 'normal'
-// steps are the sizes the demo had been hand-typing (0.75/0.8125/0.875rem
-// secondary text, 1rem body).
-const SIZE_REM: Record<TextSize, number> = { xs: 0.75, sm: 0.8125, md: 0.875, lg: 1, xl: 1.125 };
-const SCALE_FACTOR: Record<TextScale, number> = { compact: 0.9, normal: 1, large: 1.125 };
-
-const MONO_FAMILY = '"SF Mono", "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace';
-
-export function getTextVariables(state: TextSliceState = defaultTextState): TextCSSVariables {
-  const factor = SCALE_FACTOR[state.scale] ?? 1;
-  const size = (s: TextSize) => `${+(SIZE_REM[s] * factor).toFixed(4)}rem`;
-  return {
-    '--ai-text-size-xs': size('xs'),
-    '--ai-text-size-sm': size('sm'),
-    '--ai-text-size-md': size('md'),
-    '--ai-text-size-lg': size('lg'),
-    '--ai-text-size-xl': size('xl'),
-    '--ai-text-font-mono': MONO_FAMILY,
-  };
-}
-
-/** Fallback for each size's CSS variable, so `<Text>` sizes correctly outside a mounted provider. */
-export const TEXT_SIZE_FALLBACK: Record<TextSize, string> = {
-  xs: `${SIZE_REM.xs}rem`,
-  sm: `${SIZE_REM.sm}rem`,
-  md: `${SIZE_REM.md}rem`,
-  lg: `${SIZE_REM.lg}rem`,
-  xl: `${SIZE_REM.xl}rem`,
-};
-
-export const TEXT_MONO_FALLBACK = MONO_FAMILY;
-
-export const TextThemeSlice: ThemeSlice<TextSliceState, TextCSSVariables> = {
+export const textGrouped = /* @__PURE__ */ defineGroupedSlice({
   id: 'text',
   name: '🔡 Text Size Ramp',
   category: 'Layout Primitives',
-  defaultState: defaultTextState,
-  getCSSVariables: getTextVariables,
-  fieldVars: {
-    scale: ['--ai-text-size-xs', '--ai-text-size-sm', '--ai-text-size-md', '--ai-text-size-lg', '--ai-text-size-xl'],
-  },
-};
+  groups: { scale },
+});
+
+export type TextSliceGroups = typeof textGrouped.groups;
+/** The text slice state: `{ scale }`, a `{ scale }` choice. */
+export type TextSliceState = SliceState<TextSliceGroups>;
+/** A text override: any subset of the groups; a group replaces the theme's whole. */
+export type TextSlicePatch = SlicePatch<TextSliceGroups>;
+
+export const defaultTextState: TextSliceState = /* @__PURE__ */ (() => textGrouped.defaultState)();
+
+export function getTextVariables(state: TextSliceState = defaultTextState): Record<string, string> {
+  return textGrouped.theme.getCSSVariables(state);
+}
+
+// An object literal (with literal id and name) because the docs generator reads slice id/name statically.
+export const TextThemeSlice: ThemeSlice<TextSliceState, Record<string, string>, TextSlicePatch> = /* @__PURE__ */ (() => ({
+  ...textGrouped.theme,
+  id: 'text',
+  name: '🔡 Text Size Ramp',
+}))();

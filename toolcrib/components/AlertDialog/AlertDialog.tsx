@@ -8,15 +8,20 @@
 import React, { useState, type ReactNode, type ReactElement } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useOwnEmit } from '../../eventBus/useOwnEmit';
 import { AIErrorBoundary } from '../ErrorBoundary/AIErrorBoundary';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceOverlay, useOverlayFooterSurface } from '../../theme/SurfaceContext';
 import { type SubthemeName } from '../../theme/subtheme';
 import { Button } from '../Form/FormComponents';
-import { OverlayCSP, triggerRenderProps, useOverlayAnimations, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
-import { AlertDialogThemeSlice, type AlertDialogSliceState } from './AlertDialogSlice';
+import { VIEWPORT_EDGES, VIEWPORT_INSET } from '../../theme/viewport';
+import { OverlayAnimationSheet, OverlayCSP, triggerRenderProps, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+import { alertDialogGrouped, type AlertDialogSlicePatch } from './AlertDialogSlice';
 
 /**
  * Props for the `<AlertDialog>` blocking confirmation dialog.
@@ -34,7 +39,7 @@ import { AlertDialogThemeSlice, type AlertDialogSliceState } from './AlertDialog
  * AlertDialogs can be opened programmatically via `aiBus.openAlertDialog(id)`
  * without managing state.
  */
-export interface AlertDialogProps {
+export interface AlertDialogProps extends DataAttributes {
   /** Unique identifier used for event bus targeting (e.g. `aiBus.openAlertDialog('confirm-delete')`). Auto-generated if omitted. */
   id?: string;
   /**
@@ -70,21 +75,26 @@ export interface AlertDialogProps {
    */
   'aria-label'?: string;
   /** Per-instance overrides for backdrop blur and overlay darkness. */
-  overrides?: Partial<AlertDialogSliceState> & { subtheme?: SubthemeName };
+  overrides?: AlertDialogSlicePatch & { subtheme?: SubthemeName };
 }
 
-/**
- * @manifest Blocking confirmation dialog that cannot be light-dismissed — for destructive/irreversible actions
- * @manifestCategory Overlays
- */
-export const AlertDialog: React.FC<AlertDialogProps> & {
-  Header: React.FC<{ children: ReactNode }>;
-  Body: React.FC<{ children: ReactNode }>;
-  Footer: React.FC<{ children: ReactNode }>;
-  Actions: React.FC<{ children: ReactNode }>;
-  Cancel: React.FC<{ children?: ReactNode }>;
-  Action: React.FC<{ children?: ReactNode; onClick?: () => void }>;
-} = ({
+/** Props for the `<AlertDialog.Header>`, `.Body`, `.Footer` and `.Actions` slots. */
+export interface AlertDialogSectionProps extends DataAttributes {
+  children: ReactNode;
+}
+
+/** Props for the `<AlertDialog.Cancel>` slot. */
+export interface AlertDialogCancelProps extends DataAttributes {
+  children?: ReactNode;
+}
+
+/** Props for the `<AlertDialog.Action>` slot. */
+export interface AlertDialogActionProps extends DataAttributes {
+  children?: ReactNode;
+  onClick?: () => void;
+}
+
+const AlertDialogRoot: React.FC<AlertDialogProps> = ({
   id: propId,
   trigger,
   children,
@@ -94,14 +104,13 @@ export const AlertDialog: React.FC<AlertDialogProps> & {
   zIndex: zIndexProp,
   'aria-label': ariaLabel = 'Confirm Action',
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'alertdialog');
   const { container, zIndex } = useOverlayLayer('MODAL', zIndexProp);
-  useOverlayAnimations('toolcrib-alertdialog-animations', [
-    { className: 'ai-alertdialog-overlay', enter: 'ai-fade-in', exit: 'ai-fade-out' },
-    { className: 'ai-alertdialog-content', enter: 'ai-scale-in', exit: 'ai-scale-out' },
-  ]);
-  const { vars: alertDialogVars } = useSliceOverrides(AlertDialogThemeSlice, overrides);
+  const { vars: alertDialogVars, groups: overriddenGroups } = useInstanceScopedOverrides(alertDialogGrouped, overrides);
+  // Surface mode (from React context, so the portal follows): level 2, no border.
+  const surface = useSurfaceOverlay();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
@@ -127,85 +136,104 @@ export const AlertDialog: React.FC<AlertDialogProps> & {
 
   return (
     <OverlayCSP>
+      <OverlayAnimationSheet
+        styleId="toolcrib-alertdialog-animations"
+        parts={[
+          { className: 'ai-alertdialog-overlay', enter: 'ai-fade-in', exit: 'ai-fade-out' },
+          { className: 'ai-alertdialog-content', enter: 'ai-scale-in', exit: 'ai-scale-out' },
+        ]}
+      />
       <BaseAlertDialog.Root open={isOpen} onOpenChange={open => handleOpenChange(open)}>
         {/* render, not a wrapper div: trigger semantics and focus return
             land on the consumer's own element (see Modal). */}
         {trigger && <BaseAlertDialog.Trigger {...triggerRenderProps(trigger)} />}
         <BaseAlertDialog.Portal container={container}>
+        <PortalBoundary instance={{ subtheme: overrides?.subtheme }}>
           <BaseAlertDialog.Backdrop
             className="ai-alertdialog-overlay"
             style={{
               position: 'fixed',
-              inset: 0,
+              ...VIEWPORT_EDGES,
               zIndex,
-              background: 'var(--ai-alertdialog-overlay-bg, rgba(0, 0, 0, 0.5))',
-              backdropFilter: 'blur(var(--ai-alertdialog-backdrop-blur, 0.1875rem))',
+              background: 'var(--ai-alertdialog-overlay-bg)',
+              backdropFilter: 'blur(var(--ai-alertdialog-backdrop-blur))',
               ...alertDialogVars,
             }}
           />
           <BaseAlertDialog.Viewport
             style={{
               position: 'fixed',
-              inset: 0,
+              ...VIEWPORT_EDGES,
               zIndex,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: 'var(--ai-padding-lg, 1.25rem)',
+              padding: 'var(--ai-padding-lg)',
             }}
           >
             <BaseAlertDialog.Popup
+              {...pickDataAttributes(rest)}
               aria-modal="true"
-              data-testid="alertdialog-container"
+              data-ai-testid="alertdialog-container"
+              data-ai-domain="surface"
+              {...surface.attrs}
               className="ai-focus-ring ai-alertdialog-content"
               style={{
-                background: 'var(--ai-bg-surface, #ffffff)',
-                borderRadius: 'var(--ai-radius-lg, 0.75rem)',
-                border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-                boxShadow: 'var(--ai-shadow-lg, 0 1.5625rem 3.125rem -0.75rem rgba(0, 0, 0, 0.3))',
+                background: surface.background ?? 'var(--ai-color-surface)',
+                ...cornerRadius('var(--ai-radius-lg)'),
+                border: `${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
+                boxShadow: 'var(--ai-shadow-lg)',
                 width,
-                maxWidth: '90vw',
-                maxHeight: '90vh',
+                maxWidth: `calc(90 * (100vw - ${VIEWPORT_INSET.left} - ${VIEWPORT_INSET.right}) / 100)`,
+                maxHeight: `calc(90 * (100vh - ${VIEWPORT_INSET.top} - ${VIEWPORT_INSET.bottom}) / 100)`,
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
                 position: 'relative',
                 zIndex: zIndex + 1,
-                outline: 'none',
                 // See Modal.tsx: the same self-contained dialog-panel shape.
                 contain: 'content',
+                // The popup reads the overridden variables too, not just the backdrop.
+                ...alertDialogVars,
               }}
             >
               <BaseAlertDialog.Title style={{ display: 'none' }}>{ariaLabel}</BaseAlertDialog.Title>
-              <AIErrorBoundary componentName="AlertDialog">{children}</AIErrorBoundary>
+              <AIErrorBoundary componentName="AlertDialog">
+                <InstanceOverrideScope sliceId={alertDialogGrouped.id} groups={overriddenGroups}>
+                  {children}
+                </InstanceOverrideScope>
+              </AIErrorBoundary>
             </BaseAlertDialog.Popup>
           </BaseAlertDialog.Viewport>
+        </PortalBoundary>
         </BaseAlertDialog.Portal>
       </BaseAlertDialog.Root>
     </OverlayCSP>
   );
 };
 
-AlertDialog.Header = ({ children }) => (
+const AlertDialogHeader: React.FC<AlertDialogSectionProps> = ({ children, ...rest }) => (
   <div
+    {...pickDataAttributes(rest)}
     style={{
-      padding: 'var(--ai-padding-xl, 1rem 1.5rem)',
-      borderBottom: '0.0625rem solid var(--ai-border, #e5e7eb)',
+      padding: 'var(--ai-padding-xl)',
+      borderBottom: 'thin solid var(--ai-color-border)',
       fontWeight: 'var(--ai-font-weight-bold, 700)',
       fontSize: '1.125rem',
-      color: 'var(--ai-text-primary, #111827)',
+      color: 'var(--ai-color-text)',
     }}
   >
     {children}
   </div>
 );
 
-AlertDialog.Body = ({ children }) => (
+const AlertDialogBody: React.FC<AlertDialogSectionProps> = ({ children, ...rest }) => (
   <div
+    {...pickDataAttributes(rest)}
     style={{
-      padding: 'var(--ai-padding-xl, 1.5rem)',
+      padding: 'var(--ai-padding-xl)',
       overflowY: 'auto',
-      color: 'var(--ai-text-primary, #111827)',
+      color: 'var(--ai-color-text)',
       fontSize: '0.875rem',
       flex: 1,
       minHeight: 0,
@@ -215,23 +243,30 @@ AlertDialog.Body = ({ children }) => (
   </div>
 );
 
-AlertDialog.Footer = ({ children }) => (
-  <div
-    style={{
-      padding: 'var(--ai-padding-xl, 1rem 1.5rem)',
-      borderTop: '0.0625rem solid var(--ai-border, #e5e7eb)',
-      background: 'var(--ai-bg-container, #f9fafb)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    }}
-  >
-    {children}
-  </div>
-);
+const AlertDialogFooter: React.FC<AlertDialogSectionProps> = ({ children, ...rest }) => {
+  // Surface mode: the footer paints the level below the panel's, so its rule goes.
+  const surface = useOverlayFooterSurface();
+  return (
+    <div
+      {...pickDataAttributes(rest)}
+      {...surface?.attrs}
+      style={{
+        padding: 'var(--ai-padding-xl)',
+        borderTop: `${surface ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
+        background: surface?.background ?? 'var(--ai-color-surface-container)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+      }}
+    >
+      {children}
+    </div>
+  );
+};
 
-AlertDialog.Actions = ({ children }) => (
+const AlertDialogActions: React.FC<AlertDialogSectionProps> = ({ children, ...rest }) => (
   <div
+    {...pickDataAttributes(rest)}
     style={{
       display: 'flex',
       gap: '0.625rem',
@@ -243,21 +278,35 @@ AlertDialog.Actions = ({ children }) => (
   </div>
 );
 
-AlertDialog.Cancel = ({ children = 'Cancel' }) => (
-  <BaseAlertDialog.Close render={<Button variant="outline" />}>{children}</BaseAlertDialog.Close>
+const AlertDialogCancel: React.FC<AlertDialogCancelProps> = ({ children = 'Cancel', ...rest }) => (
+  <BaseAlertDialog.Close render={<Button variant="outline" {...pickDataAttributes(rest)} />}>{children}</BaseAlertDialog.Close>
 );
 
 // Close merges its own click handler with the Button's, so the consumer's
 // onClick runs and the dialog closes. There's no separate "confirm" state:
 // AlertDialog only closes on an explicit choice (Cancel, Action, Escape),
 // never a timer or swipe.
-AlertDialog.Action = ({ children = 'Confirm', onClick }) => (
-  <BaseAlertDialog.Close render={<Button variant="danger" onClick={onClick} />}>{children}</BaseAlertDialog.Close>
+const AlertDialogAction: React.FC<AlertDialogActionProps> = ({ children = 'Confirm', onClick, ...rest }) => (
+  <BaseAlertDialog.Close render={<Button variant="danger" {...pickDataAttributes(rest)} onClick={onClick} />}>{children}</BaseAlertDialog.Close>
 );
 
-AlertDialog.Header.displayName = 'AlertDialog.Header';
-AlertDialog.Body.displayName = 'AlertDialog.Body';
-AlertDialog.Footer.displayName = 'AlertDialog.Footer';
-AlertDialog.Actions.displayName = 'AlertDialog.Actions';
-AlertDialog.Cancel.displayName = 'AlertDialog.Cancel';
-AlertDialog.Action.displayName = 'AlertDialog.Action';
+/**
+ * @manifest Blocking confirmation dialog that cannot be light-dismissed — for destructive/irreversible actions
+ * @manifestCategory Overlays
+ */
+export const AlertDialog: React.FC<AlertDialogProps> & {
+  Header: React.FC<AlertDialogSectionProps>;
+  Body: React.FC<AlertDialogSectionProps>;
+  Footer: React.FC<AlertDialogSectionProps>;
+  Actions: React.FC<AlertDialogSectionProps>;
+  Cancel: React.FC<AlertDialogCancelProps>;
+  Action: React.FC<AlertDialogActionProps>;
+} = /* @__PURE__ */ Object.assign(AlertDialogRoot, {
+  Header: /* @__PURE__ */ Object.assign(AlertDialogHeader, { displayName: 'AlertDialog.Header' }),
+  Body: /* @__PURE__ */ Object.assign(AlertDialogBody, { displayName: 'AlertDialog.Body' }),
+  Footer: /* @__PURE__ */ Object.assign(AlertDialogFooter, { displayName: 'AlertDialog.Footer' }),
+  Actions: /* @__PURE__ */ Object.assign(AlertDialogActions, { displayName: 'AlertDialog.Actions' }),
+  Cancel: /* @__PURE__ */ Object.assign(AlertDialogCancel, { displayName: 'AlertDialog.Cancel' }),
+  Action: /* @__PURE__ */ Object.assign(AlertDialogAction, { displayName: 'AlertDialog.Action' }),
+  displayName: 'AlertDialog',
+});

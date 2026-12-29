@@ -2,12 +2,16 @@
 
 import React, { type ReactNode, useState } from 'react';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, paintBg } from '../../theme/ruleReads';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { type SubthemeName } from '../../theme/subtheme';
 import { Grid } from '../Layout/Grid';
 import { DeferredContent } from '../Layout/DeferredContent';
 import { Viewer } from '../Viewer/Viewer';
-import { GalleryThemeSlice, type GallerySliceState } from './GallerySlice';
+import { useLocaleStrings } from '../Locale/LocaleContext';
+import { useSurfaceContainer, frameStyle } from '../../theme/SurfaceContext';
+import { galleryGrouped, type GallerySlicePatch } from './GallerySlice';
 
 /** Data shape for each item in a `<Gallery>`. */
 export interface GalleryItem {
@@ -31,7 +35,7 @@ export interface GalleryItem {
  * doesn't pay full render/paint cost for off-screen ones, opening a
  * `<Viewer>` on click by default.
  */
-export interface GalleryProps {
+export interface GalleryProps extends DataAttributes {
   /** Unique identifier for event bus targeting (forwarded to the internal `<Viewer>`). Auto-generated if omitted. */
   id?: string;
   /** Array of items to render. */
@@ -50,7 +54,7 @@ export interface GalleryProps {
    */
   onItemClick?: (item: GalleryItem, index: number) => void;
   /** Per-instance overrides for thumbnail aspect ratio. */
-  overrides?: Partial<GallerySliceState> & { subtheme?: SubthemeName };
+  overrides?: GallerySlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
@@ -58,6 +62,7 @@ export interface GalleryProps {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Build a second lazy-render/`IntersectionObserver` mechanism for a grid of many thumbnails
  * @manifestAntiPatternInstead Use `<Gallery>` — thumbnails defer via the existing `<DeferredContent>`, not a new visibility mechanism
+ * @manifestAntiPatternDetect Grep for `IntersectionObserver` in code rendering a grid of thumbnails; read each match
  */
 export const Gallery: React.FC<GalleryProps> = ({
   id: propId,
@@ -65,10 +70,14 @@ export const Gallery: React.FC<GalleryProps> = ({
   columns = 'auto-fit',
   onItemClick,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'gallery');
-  const { vars } = useSliceOverrides(GalleryThemeSlice, overrides);
+  const strings = useLocaleStrings().gallery;
+  const { vars } = useInstanceScopedOverrides(galleryGrouped, overrides);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Each thumbnail is a frame one level down (siblings, so each takes depth + 1).
+  const surface = useSurfaceContainer({ drawsBorder: false });
 
   const handleItemClick = (item: GalleryItem, index: number) => {
     if (onItemClick) {
@@ -81,24 +90,29 @@ export const Gallery: React.FC<GalleryProps> = ({
   const viewerItems = items.map(item => ({ id: item.id, src: item.fullSrc, alt: item.alt, caption: item.caption }));
 
   return (
-    <div style={{ width: '100%', ...vars }}>
+    <div {...pickDataAttributes(rest)} style={{ width: '100%', ...vars }}>
       <Grid columns={columns}>
-        {items.map((item, index) => (
+        {surface.wrap(items.map((item, index) => (
           <DeferredContent key={item.id} estimatedHeight={200}>
             <button
               type="button"
               onClick={() => handleItemClick(item, index)}
-              aria-label={item.alt ?? `Open item ${index + 1}`}
+              aria-label={item.alt ?? strings.openItem(index + 1)}
               className="ai-btn"
+              {...surface.attrs}
               style={{
                 display: 'block',
                 width: '100%',
                 padding: 0,
-                border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-                borderRadius: 'var(--ai-radius-md, 0.375rem)',
+                border: 'thin solid var(--ai-color-border)',
+                ...cornerRadius('var(--ai-radius-md)'),
                 overflow: 'hidden',
                 cursor: 'pointer',
-                ['--ai-btn-bg' as string]: 'transparent',
+                ['--ai-btn-bg' as string]: surface.background ?? 'transparent',
+                ...frameStyle(surface),
+                // Declared so the hover rule can repaint the tile; unframed,
+                // `revert` leaves it on the browser's own button fill.
+                background: paintBg((surface.level !== null && surface.background) || 'revert'),
               }}
             >
               <img
@@ -113,7 +127,7 @@ export const Gallery: React.FC<GalleryProps> = ({
               />
             </button>
           </DeferredContent>
-        ))}
+        )))}
       </Grid>
 
       <Viewer

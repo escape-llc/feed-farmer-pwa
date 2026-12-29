@@ -2,11 +2,13 @@
 
 import React from 'react';
 import { type StyleFreeAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { type PaddingMode, resolvePadding } from '../../theme/padding';
 import { type CornerRadiusMode, resolveRadius } from '../../theme/radius';
 import { useResolvedSubtheme } from '../../theme/useSliceOverrides';
 import { type SubthemeName } from '../../theme/subtheme';
 import { resolveColorVariant, type Appearance } from '../../theme/colorVariant';
+import { useSurfaceContainer } from '../../theme/SurfaceContext';
 
 /** @barrelExport */
 export type BlockBackground = 'surface' | 'container' | 'primary' | 'transparent';
@@ -45,16 +47,24 @@ export interface BlockProps extends StyleFreeAttributes<HTMLDivElement> {
   cornerRadiusMode?: CornerRadiusMode;
   /** Themed hairline border. @default false */
   border?: boolean;
+  /**
+   * Status edge: a thick (0.25rem) inline-start border in the subtheme's border colour, for callouts. Ignored unless a subtheme resolves. Works with or without `border`; with it, the other sides stay hairline.
+   * @default false
+   */
+  edge?: boolean;
   /** Apply a subtheme colour to background/border/text. Falls back to the nearest `<StyleDomainProvider>`'s if omitted. Wins over `background` when resolved; only colors the border if `border` is also set. */
   subtheme?: SubthemeName;
   /** Visual treatment for `subtheme`'s color. Ignored unless a subtheme resolves. @default 'soft' */
   appearance?: Appearance;
 }
 
+const BORDER_HAIRLINE = 'thin';
+const BORDER_EDGE = '0.25rem';
+
 const BACKGROUND_VAR: Record<BlockBackground, string> = {
-  surface: 'var(--ai-bg-surface, #ffffff)',
-  container: 'var(--ai-bg-container, #f3f4f6)',
-  primary: 'var(--ai-bg-primary, #ffffff)',
+  surface: 'var(--ai-color-surface)',
+  container: 'var(--ai-color-surface-container)',
+  primary: 'var(--ai-color-bg)',
   transparent: 'transparent',
 };
 
@@ -70,6 +80,7 @@ export const Block: React.FC<BlockProps> = ({
   radius = 'none',
   cornerRadiusMode,
   border = false,
+  edge = false,
   subtheme: instanceSubtheme,
   appearance = 'soft',
   children,
@@ -77,20 +88,54 @@ export const Block: React.FC<BlockProps> = ({
 }) => {
   const subtheme = useResolvedSubtheme(instanceSubtheme);
   const subthemeColors = subtheme ? resolveColorVariant({ subtheme, appearance }) : null;
+  // `edge` is ignored without a resolved subtheme, same rule as the subtheme
+  // colouring of `border`.
+  const edgeActive = edge && subthemeColors !== null;
+  // In surface mode a `surface` or `container` Block takes a level (and gives its content the next); one with
+  // a resolved subtheme starts its own domain instead, and one that asks for `border` keeps its line. Neither
+  // takes a level. `primary` and `transparent` paint no level. Border mode changes nothing.
+  const surface = useSurfaceContainer({
+    container: (background === 'surface' || background === 'container') && subthemeColors === null,
+    explicitBorder: border,
+    drawsBorder: border || edgeActive,
+  });
+  const borderColor = subthemeColors?.border ?? 'var(--ai-color-border)';
+  // Longhands only, never the `border` shorthand: toggling `edge`/`border`
+  // across renders must not mix a shorthand with a sometimes-present
+  // longhand (React warns "Removing a style property during rerender").
+  const borderStyles: React.CSSProperties =
+    border || edgeActive
+      ? {
+          borderTopWidth: border ? BORDER_HAIRLINE : 0,
+          borderBottomWidth: border ? BORDER_HAIRLINE : 0,
+          borderInlineEndWidth: border ? BORDER_HAIRLINE : 0,
+          borderInlineStartWidth: edgeActive ? BORDER_EDGE : border ? BORDER_HAIRLINE : 0,
+          borderTopStyle: 'solid',
+          borderBottomStyle: 'solid',
+          borderInlineEndStyle: 'solid',
+          borderInlineStartStyle: 'solid',
+          borderTopColor: borderColor,
+          borderBottomColor: borderColor,
+          borderInlineEndColor: borderColor,
+          borderInlineStartColor: borderColor,
+        }
+      : {};
 
   return (
     <div
       {...props}
+      {...(subthemeColors?.domain ? { 'data-ai-domain': subthemeColors.domain } : {})}
+      {...(surface.attrs['data-ai-domain'] ? { 'data-ai-domain': surface.attrs['data-ai-domain'] } : {})}
       style={{
         boxSizing: 'border-box',
-        background: subthemeColors?.background ?? BACKGROUND_VAR[background],
-        color: subthemeColors?.color ?? 'var(--ai-text-primary, #111827)',
+        background: subthemeColors?.background ?? surface.background ?? BACKGROUND_VAR[background],
+        color: subthemeColors?.color ?? 'var(--ai-color-text)',
         ...(padding !== 'none' ? { padding: resolvePadding(paddingMode, padding) } : {}),
-        ...(radius !== 'none' ? { borderRadius: resolveRadius(cornerRadiusMode, radius) } : {}),
-        ...(border ? { border: `0.0625rem solid ${subthemeColors?.border ?? 'var(--ai-border, #e5e7eb)'}` } : {}),
+        ...(radius !== 'none' ? cornerRadius(resolveRadius(cornerRadiusMode, radius)) : {}),
+        ...borderStyles,
       }}
     >
-      {children}
+      {surface.wrap(children)}
     </div>
   );
 };

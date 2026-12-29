@@ -20,7 +20,8 @@ export interface AIEventMap {
 
   // Observer & Adaptive Sizing Events
   'element:resized': { id?: string; target: HTMLElement; width: number; height: number; contentHeight: number };
-  'element:intersected': { id?: string; target: HTMLElement; isIntersecting: boolean; ratio: number };
+  /** `intersectionSet` names the options set (`root`/`rootMargin`/`threshold`) the event came from, opaque; absent for the default set. */
+  'element:intersected': { id?: string; target: HTMLElement; isIntersecting: boolean; ratio: number; intersectionSet?: string };
   /** `target` is the exact node the mutation occurred on -- with `subtree: true`, this can be a DESCENDANT of whichever element `useMutationObserver`'s own `ref` points to, not that element itself (unlike `element:resized`/`element:intersected`, whose `target` is always the literal observed element -- a real MutationObserver API asymmetry, not an oversight). */
   'element:mutated': { id?: string; target: Node; type: MutationRecordType; attributeName: string | null; oldValue: string | null };
   'viewport:resized': { width: number; height: number };
@@ -43,6 +44,10 @@ export interface AIEventMap {
   'toast:expired': { id: string; message?: string; type?: string };
   'toast:dismissed': { id: string; message?: string; type?: string; reason?: 'user' | 'expired' | 'action' };
   'toast:action_clicked': { id: string; actionLabel: string; message?: string };
+  /** A clipboard write succeeded (`useClipboard`, `<CopyButton>`). Carries the copied text's length, never the text: copied values are often secrets (API keys, tokens). `id` is the trigger's id when it has one. */
+  'clipboard:copied': { id?: string; length: number };
+  /** A clipboard write failed (no Clipboard API, insecure context, permission denied). `reason` is the error message. */
+  'clipboard:failed': { id?: string; reason: string };
   'error:boundary': { componentName: string; error: string; stack?: string };
   'tooltip:shown': { id?: string; content: string };
   'tooltip:hidden': { id?: string };
@@ -87,7 +92,7 @@ export interface AIEventMap {
   'stepper:changed': { id?: string; activeIndex: number; previousIndex?: number };
   /** `sortBy` is the whole multi-column sort in priority order (empty when unsorted) -- see issue #337; a real payload shape change from the previous single `key`/`direction` pair, not an addition alongside it. */
   'datatable:sorted': { id?: string; sortBy: { key: string; direction: 'asc' | 'desc' }[] };
-  /** Emitted whenever `<DataTable quickFilter>`'s search value changes -- `matchCount` is how many rows matched at that moment (post-filter, pre-sort/pagination). */
+  /** Emitted whenever `<DataTable quickFilter>`'s search value changes -- `matchCount` is how many rows matched at that moment (post-filter, pre-sort/pagination). For a data source the match count isn't known until the source answers, so it's the last known `totalCount`. */
   'datatable:filtered': { id?: string; value: string; matchCount: number };
   'datatable:paginated': { id?: string; page: number; pageSize: number };
   'datatable:selection_changed': { id?: string; selectedKeys: string[] };
@@ -96,11 +101,15 @@ export interface AIEventMap {
   /** Emitted by a `<DataTable rowCommands>` action button click -- `command` is that command's own `id`, `key` is the row's resolved selection/row key (stringified `rowKey`, or the index-based fallback). */
   'datatable:row_command': { id?: string; command: string; key: string; index: number };
   /** Emitted whenever `<DataTable densitySelector>`'s density changes, whether controlled or uncontrolled -- see issue #339. */
-  'datatable:density_changed': { id?: string; density: 'compact' | 'normal' | 'spacious' };
+  'datatable:density_changed': { id?: string; density: 'xs' | 'sm' | 'md' | 'lg' | 'xl' };
   /** Emitted once per crossing of `endReachedThreshold` while continuous-scrolling (`pagination={false}`) -- see issue #365 and `onEndReached`'s own doc. `loadedCount` is how many rows are currently loaded (the same number a listener would otherwise re-derive from `data.length`). */
   'datatable:end_reached': { id?: string; loadedCount: number };
   /** Emitted whenever `<DataTable csvExport>`'s built-in export button downloads a CSV -- `rowCount` is the full filtered + sorted dataset's size (every exported row, across every page), not just the current page's. See issue #338. */
   'datatable:exported': { id?: string; rowCount: number };
+  /** Command: re-request the rows of the `<DataTable>` whose `id` matches -- how a mutation elsewhere invalidates a table backed by a data source (issue #905). A no-op re-render for an array `data`. */
+  'datatable:refresh': { id: string };
+  /** Emitted when a `<DataTable>` data source's request fails (a rejected Promise or a thrown error; an `AbortError` from a superseded request is not reported) -- the table shows an error banner with Retry. `message` is the error's message. See issue #905. */
+  'datatable:load_error': { id: string; message: string };
   /** Emitted whenever `<DataTable columnVisibility>`'s show/hide state changes, whether controlled or uncontrolled -- `hiddenColumns` is the FULL current set of hidden `Column.key`s, not just the one that changed. See issue #340. */
   'datatable:columns_changed': { id?: string; hiddenColumns: string[] };
   /** Emitted whenever `<DataTable editable>`'s editing key-set gains a key -- `key` is the row's resolved `rowKey` (stringified), `index` its position in the raw `data` array (editable requires a real `rowKey`, so there's no index-fallback ambiguity here the way `datatable:row_command` has). See issue #545. */
@@ -229,7 +238,16 @@ class AIEventBus {
     if (STICKY_EVENTS.has(event)) {
       const stored = this.stickyValues[event];
       if (stored) {
-        stored.forEach(payload => callback(payload));
+        // Isolated like emit()'s dispatch: a throw here used to escape on()
+        // before it returned the unsubscribe function, leaving the callback
+        // subscribed with nothing able to remove it (#981).
+        stored.forEach(payload => {
+          try {
+            callback(payload);
+          } catch (err) {
+            console.error(`Error in AIEventBus subscriber for "${event}" (sticky replay):`, err);
+          }
+        });
       }
     }
 
@@ -401,4 +419,4 @@ class AIEventBus {
   }
 }
 
-export const aiBus = new AIEventBus();
+export const aiBus = /* @__PURE__ */ new AIEventBus();

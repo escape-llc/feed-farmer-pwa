@@ -14,7 +14,8 @@ import {
 import type { ZodType } from 'zod';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { Menu } from '@base-ui/react/menu';
-import { DROPDOWN_COLLISION, OverlayCSP } from '../Overlay/baseui/overlayLayer';
+import { DROPDOWN_COLLISION, OverlayCSP, useAnchoredBoundary } from '../Overlay/baseui/overlayLayer';
+import { PortalBoundary } from '../../theme/portalBoundary';
 import { menuItemStyle, menuPopupStyle } from '../DropdownMenu/menuParts';
 import { Rows2, Rows3, Rows4, Download, Columns3, ChevronRight, ChevronDown } from 'lucide-react';
 import { UIGroup } from '../UIGroup/UIGroup';
@@ -25,18 +26,29 @@ import { VisuallyHidden } from '../Layout/VisuallyHidden';
 import { Toolbar } from '../Toolbar/Toolbar';
 import { Z_INDEX } from '../../theme/zIndex';
 import { useAdaptiveSize } from '../../observer/useAdaptiveSize';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useThemeSliceContext } from '../../theme/SliceContextContext';
+import { useSurfaceContainer, useSurfaceOverlay, nextLevel } from '../../theme/SurfaceContext';
+import { type Painted, PAINTS_NOTHING, paintedAttrs, paintedBackground } from '../../theme/surfaceDomain';
 import { resolveSubtheme, type SubthemeName, type SubthemeColors } from '../../theme/subtheme';
 import { useStableId } from '../shared/useStableId';
 import { usePagination } from '../shared/usePagination';
 import { aiBus } from '../../eventBus/eventBus';
-import { DataTableThemeSlice, type TableSliceState, type TableDensity, DENSITY_ROW_HEIGHT_PX, DENSITY_ROW_COMMAND_BUTTON_PX, DENSITY_HEADER_HEIGHT_PX, DENSITY_SELECTION_CELL_PADDING_V_PX, DENSITY_SELECTION_HEADER_PADDING_V_PX } from './DataTableSlice';
+import { useAIEvent } from '../../eventBus/useAIEvent';
+import { DataTableThemeSlice, tableGrouped, type TableSliceState, type TableSlicePatch, type TableDensity, densityMetrics, DENSITY_SELECTION_HEADER_PADDING_V } from './DataTableSlice';
+import { setTo } from '../../theme/patchAlgebra';
+import { useStepFactors } from '../../theme/stepFactorsContext';
 import { columnsToCsv, downloadCsvFile } from './csvExport';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 import { useTableSort } from './useTableSort';
 import { useTableQuickFilter } from './useTableQuickFilter';
+import { createArrayDataSource, type DataTableDataSource } from './dataSource';
+import { filterRows } from './tableQuery';
+import { useDataSourceRows } from './useDataSourceRows';
+import { useDataSourceBlocks, useBlockWindow, DEFAULT_BLOCK_SIZE, DEFAULT_MAX_CACHED_BLOCKS } from './useDataSourceBlocks';
+import { Skeleton } from '../Skeleton/Skeleton';
 import { useTableDensity } from './useTableDensity';
+import { fieldStep, SIZE5_STEPS } from '../../theme/scale';
 import { useRowSetCrossFade } from './useRowSetCrossFade';
 import { useTableSelection } from './useTableSelection';
 import { useTableEditing } from './useTableEditing';
@@ -47,6 +59,8 @@ import { useTableColumnResize, getColumnMinWidth } from './useTableColumnResize'
 import { useTableColumnVisibility } from './useTableColumnVisibility';
 import { useTableColumnPinning } from './useTableColumnPinning';
 import { useTargetDocument } from '../../theme/targetDocumentContext';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { CONTROL_RESET, cornerRadius, paintBg } from '../../theme/ruleReads';
 
 /** Argument passed to a `Column.render` callback for one cell. */
 export interface CellContext<T = any> {
@@ -208,7 +222,7 @@ export interface RowCommand<T = any> {
  *
  * Supports client-side sorting and pagination out of the box.
  */
-export interface DataTableProps<T = any> {
+export interface DataTableProps<T = any> extends DataAttributes {
   /**
    * Identifier included in this instance's `datatable:sorted`/
    * `datatable:paginated`/`datatable:row_clicked` event bus payloads, so a
@@ -218,8 +232,22 @@ export interface DataTableProps<T = any> {
    * counterpart to target, so this exists purely for event attribution.
    */
   id?: string;
-  /** Array of data records to display. */
-  data: T[];
+  /**
+   * The records to display: either an array (sorted, filtered and paged
+   * client-side by the table, as always) or a data source
+   * (`DataTableDataSource`: `getRows({ start, count, sortBy, quickFilter,
+   * signal })` returning `{ rows, totalCount }`, sync or async) for rows
+   * that live on a server -- REST offset/limit, OData `$skip`/`$top`. With a
+   * data source the table does no sorting, filtering or slicing of its own:
+   * it sends the page/sort/filter state and shows what comes back, with
+   * the page count, footer and `aria-rowcount` taken from `totalCount`.
+   * `rowKey` is required for a data source. Define the source once (module
+   * scope or memoized): a new object identity means "refetch". With
+   * `pagination` (the default) the source is asked for one page at a time;
+   * with `pagination={false}` the table virtualizes the data itself: see
+   * `pagination`. See `ai-docs/examples/datatable-odata.md`.
+   */
+  data: T[] | DataTableDataSource<T>;
   /** Column definitions controlling header, cell rendering, and sorting. */
   columns: Column<T>[];
   /**
@@ -228,9 +256,31 @@ export interface DataTableProps<T = any> {
    * dataset instead — no pagination footer, no page slicing — the
    * better fit once a dataset is too large to page through usefully.
    * `defaultPageSize`/`pageSizeOptions` are ignored in this mode.
+   *
+   * With a data source this is data virtualization: the scroll height is
+   * `totalCount` x the row height, so the scrollbar is true to the whole
+   * result set and you can drag to the middle. Rows are fetched in blocks
+   * (`blockSize`) covering the visible window, once scrolling settles, and
+   * kept in a bounded cache (`maxCachedBlocks`); rows not loaded yet show
+   * as placeholder rows at their real position, and a failed block shows an
+   * error row with a Retry button. `onEndReached` does not fire.
    * @default true
    */
   pagination?: boolean;
+  /**
+   * Rows requested per block when `data` is a data source and
+   * `pagination={false}` (data virtualization). Each request is
+   * `getRows({ start: block * blockSize, count: blockSize, ... })`.
+   * @default 100
+   */
+  blockSize?: number;
+  /**
+   * Blocks kept in memory when virtualizing a data source; the least
+   * recently used are released. Never fewer than the visible rows need, and
+   * a block holding a row being edited is never released.
+   * @default 10
+   */
+  maxCachedBlocks?: number;
   /**
    * Called once whenever the virtualization window's own trailing edge
    * comes within `endReachedThreshold` rows of the end of `data` -- the
@@ -248,7 +298,8 @@ export interface DataTableProps<T = any> {
    * table already has a complete, known page of data and Prev/Next
    * navigation, so "near the end of the current page" isn't a signal to
    * load more from a server the way it is in continuous-scroll mode.
-   * Also mirrored on the event bus as `datatable:end_reached`.
+   * Also mirrored on the event bus as `datatable:end_reached`. Never fires
+   * for a data source (it virtualizes the data itself, see `pagination`).
    */
   onEndReached?: () => void;
   /**
@@ -309,7 +360,12 @@ export interface DataTableProps<T = any> {
    * @default 'auto'
    */
   containerHeight?: number | 'auto';
-  /** Custom row key extractor for React reconciliation. Defaults to array index. */
+  /**
+   * Custom row key extractor for React reconciliation and selection.
+   * Defaults to the row's position (array index). Required (a type error
+   * otherwise) when `data` is a data source, since a row's position then
+   * is a server offset that changes with sort, filter and page.
+   */
   rowKey?: (record: T, index: number) => string | number;
   /**
    * Styles a row. Return either:
@@ -544,8 +600,8 @@ export interface DataTableProps<T = any> {
    * `localStorage` write without flooding it mid-drag.
    */
   onColumnWidthsChange?: (widths: Record<string, number>) => void;
-  /** Per-instance overrides for density, border style, and striping. */
-  overrides?: Partial<TableSliceState>;
+  /** Per-instance overrides for density, row and column lines, and striping: a patch per group (`{ density: shift(+1) }` is one step roomier than the theme). */
+  overrides?: TableSlicePatch;
   /**
    * Renders a built-in compact/normal/spacious toggle-button-group above
    * the table (in the same bar `quickFilter`'s search box occupies) that
@@ -555,7 +611,7 @@ export interface DataTableProps<T = any> {
    * for its state, the same controlled/uncontrolled shape every other
    * `<DataTable>` feature already uses; enabling this without also passing
    * `density`/`defaultDensity` starts from `overrides.density` (if given)
-   * or `'normal'`.
+   * or `'md'`.
    * @default false
    */
   densitySelector?: boolean;
@@ -573,7 +629,7 @@ export interface DataTableProps<T = any> {
    * as before this feature existed.
    */
   density?: TableDensity;
-  /** Initial live density when uncontrolled (`density` omitted). Falls back to `overrides.density`, then `'normal'`. */
+  /** Initial live density when uncontrolled (`density` omitted). Falls back to `overrides.density`, then `'md'`. */
   defaultDensity?: TableDensity;
   /** Called whenever the live density changes, whether controlled or uncontrolled. */
   onDensityChange?: (density: TableDensity) => void;
@@ -581,7 +637,8 @@ export interface DataTableProps<T = any> {
    * Renders a built-in "Export CSV" button (in the same top toolbar row
    * `quickFilter`/`densitySelector` share) that downloads the *entire*
    * currently filtered + sorted dataset -- every matching row across every
-   * page, not just the current page -- as a CSV file, using each column's
+   * page, not just the current page -- as a CSV file. With a data source
+   * the button appears only if the source provides `exportRows`. Uses each column's
    * `title` as its header and the same resolved cell value
    * (`accessorFn(record)` if given, else `record[key]`) sorting already
    * uses. A column's custom `render` output is never used for the CSV,
@@ -734,36 +791,55 @@ const ROW_COMMANDS_COLUMN_KEY = '__ai-datatable-row-commands__';
 // aria-*/title/role prop is passed directly to it, so nothing extra is
 // needed here beyond the existing <VisuallyHidden> label at each of
 // this map's call sites.
-const DENSITY_OPTION_ICON: Record<TableDensity, React.ComponentType<{ size?: string | number }>> = {
-  compact: Rows4,
-  normal: Rows3,
-  spacious: Rows2,
+const DENSITY_OPTION_ICON: Partial<Record<TableDensity, React.ComponentType<{ size?: string | number }>>> = {
+  sm: Rows4,
+  md: Rows3,
+  lg: Rows2,
 };
+
+/** The built-in selector offers the three middle steps; `densityOptionLabel` names them by feel. */
+const DENSITY_OPTION_NAME = { sm: 'compact', md: 'normal', lg: 'spacious' } as const;
 
 function paginationNavButtonStyle(disabled: boolean): React.CSSProperties {
   return {
-    padding: 'var(--ai-padding-xs, 0.25rem 0.5rem)',
-    border: '0.0625rem solid var(--ai-border, #d1d5db)',
-    background: 'var(--ai-bg-surface, #ffffff)',
-    color: 'var(--ai-text-primary, #111827)',
+    padding: 'var(--ai-padding-xs)',
+    border: 'thin solid var(--ai-color-border)',
+    background: paintBg('var(--ai-color-surface)'),
+    color: 'var(--ai-color-text)',
     fontSize: '0.75rem',
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.5 : 1,
-    ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+    ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
   };
 }
 
+// `data` is an array or a data source, and `rowKey` is required for a data
+// source (issue #905) -- a row's index is a server offset there, so the
+// index fallback can't identify it. A TypeScript overload pair expresses
+// that; the single `DataTableProps` interface below stays the one place
+// the props are declared and documented (the manifest reads it).
+type DataTableSourceProps<T> = Omit<DataTableProps<T>, 'data' | 'rowKey'> & {
+  data: DataTableDataSource<T>;
+  rowKey: (record: T, index: number) => string | number;
+};
+type DataTableArrayProps<T> = Omit<DataTableProps<T>, 'data'> & { data: T[] };
+
+export function DataTable<T extends Record<string, any> = Record<string, any>>(props: DataTableSourceProps<T>): React.JSX.Element;
+export function DataTable<T extends Record<string, any> = Record<string, any>>(props: DataTableArrayProps<T>): React.JSX.Element;
 /**
  * @manifest Virtualized, sortable, paginated data table with sticky headers and real WAI-ARIA grid keyboard navigation
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Fake per-row emphasis via `column.render` (styling each cell individually to approximate a highlighted row), or hand-roll row selection (a `Set` of ids in parent state, a checkbox column, header indeterminate logic)
  * @manifestAntiPatternInstead Use `<DataTable rowSubtheme={(record) => ...}>` for row emphasis — classifies a row into `'error'`/`'success'`/`'warning'`/`'info'` and tints the actual row background/border, not a per-cell approximation — and `<DataTable selectable selectedKeys={...} onSelectionChange={...}>` for selection, where the checkbox column, 3-state header checkbox, and cross-page persistence all come built in
+ * @manifestAntiPatternDetect Grep for a `Set` of selected ids held in parent state next to a checkbox column, `indeterminate`, and per-cell background styling inside `render`; read each match
  */
 export function DataTable<T extends Record<string, any> = Record<string, any>>({
   id: propId,
   data,
   columns,
   pagination = true,
+  blockSize = DEFAULT_BLOCK_SIZE,
+  maxCachedBlocks = DEFAULT_MAX_CACHED_BLOCKS,
   onEndReached,
   endReachedThreshold = 10,
   defaultPageSize: initialPageSize = 'auto',
@@ -817,6 +893,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   onRowEditSave,
   onRowEditCancel,
   maxEditingRows = 50,
+  ...rest
 }: DataTableProps<T>) {
   // Real, hard requirement (issue #545), not a soft warning: the edit
   // co-grid resolves records via `rowKey` against the raw `data` array,
@@ -834,6 +911,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   const id = useStableId(propId, 'datatable');
   const strings = useLocaleStrings().dataTable;
   const targetDocument = useTargetDocument();
+  const boundary = useAnchoredBoundary();
 
   // The live density feature (issue #339) is only "active" -- i.e. allowed
   // to override whatever `overrides.density`/the theme's own default would
@@ -844,9 +922,13 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // density at all, which is exactly the class of regression `overrides`'s
   // own sparse-CSS-variable design (useSliceOverrides) exists to avoid.
   const densityFeatureActive = densitySelector || controlledDensity !== undefined || defaultDensity !== undefined;
+  // The overrides resolved against the theme's own table state (a `shift` is relative to it), for the few JS reads below.
+  const themeTableState = useThemeSliceContext()?.sliceStates?.table as TableSliceState | undefined;
+  const effectiveTable = DataTableThemeSlice.applyPatch(themeTableState ?? DataTableThemeSlice.defaultState, overrides ?? {});
+  const overriddenDensity = overrides?.density ? effectiveTable.density.step : undefined;
   const { density: liveDensity, handleDensityChange } = useTableDensity({
     density: controlledDensity,
-    defaultDensity: defaultDensity ?? overrides?.density,
+    defaultDensity: defaultDensity ?? overriddenDensity,
     onDensityChange,
     tableId: id,
   });
@@ -854,11 +936,17 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // best-effort JS read of what's actually in effect, not a live read of
   // the current global theme) for the non-feature case, and additionally
   // folds in the live toggle state when the feature is engaged.
-  const effectiveDensity: TableDensity = densityFeatureActive
-    ? liveDensity
-    : overrides?.density ?? DataTableThemeSlice.defaultState.density;
-  const mergedOverrides = densityFeatureActive ? { ...overrides, density: liveDensity } : overrides;
-  const itemHeight = explicitItemHeight ?? DENSITY_ROW_HEIGHT_PX[effectiveDensity];
+  const effectiveDensity = fieldStep(
+    densityFeatureActive ? liveDensity : overriddenDensity,
+    SIZE5_STEPS,
+    DataTableThemeSlice.defaultState.density.step,
+  ) as TableDensity;
+  const mergedOverrides: TableSlicePatch | undefined = densityFeatureActive ? { ...overrides, density: setTo({ step: liveDensity }) } : overrides;
+  // The JS px layout numbers follow the live step factors from the theme (the default
+  // kit with no provider), so a kit change re-lays the table out.
+  const stepFactors = useStepFactors();
+  const metrics = useMemo(() => densityMetrics(stepFactors), [stepFactors]);
+  const itemHeight = explicitItemHeight ?? metrics.rowHeightPx[effectiveDensity];
   // rowCommands' own action buttons must fit within THIS density's real
   // per-row content budget -- see DENSITY_ROW_COMMAND_BUTTON_PX's own
   // comment (DataTableSlice.tsx) for the real, screenshot-confirmed
@@ -866,16 +954,40 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // row height, not density-derived) has no matching per-density budget of
   // its own, so it keeps the original, unscaled 28px rather than guessing
   // at a fit against a row height this table didn't choose.
-  const rowCommandButtonSizePx = explicitItemHeight ? 28 : DENSITY_ROW_COMMAND_BUTTON_PX[effectiveDensity];
-  const { vars } = useSliceOverrides(DataTableThemeSlice, mergedOverrides);
+  const rowCommandButtonSizePx = explicitItemHeight ? 28 : metrics.rowCommandButtonPx[effectiveDensity];
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(tableGrouped, mergedOverrides);
+  // Surface mode: the frame takes a level and drops its edge (the table's own row and column lines stay).
+  const surface = useSurfaceContainer();
+  // Interior fills in surface mode: a base fill (the pinned cells' opaque underlay) paints the frame's level L; a
+  // toned fill (header, stripe, footer) paints the next level up, capped, and carries that level's domain so its
+  // text contrast matches. With no level (border mode) every fill keeps its original token.
+  const fillLevel = surface.level;
+  const toneLevel = fillLevel === null ? null : nextLevel(fillLevel);
+  const baseFill = surface.background ?? 'var(--ai-color-surface)';
+  // A toned fill keeps its cells' own lines, so it never drops an edge.
+  const toned: Painted = toneLevel === null ? PAINTS_NOTHING : { kind: 'level', level: toneLevel, edge: 'keep' };
+  const tonedFill = paintedBackground(toned) ?? 'var(--ai-color-surface-container)';
+  const tonedAttrs = paintedAttrs(toned);
+  // Whether stripes are on: the instance override, else the theme's table state, else the slice default. Only the
+  // domain attribute needs it in JS (a stripe row carries a domain only when it paints a tone).
+  const striped = effectiveTable.stripes.on;
+  const stripeAttrs = striped ? tonedAttrs : {};
+  // At a level the stripe fill is the toned level directly (no --ai-table-stripe-bg read, so a region's level always
+  // wins over an inherited consumer value); striped off at a level paints nothing. With no level the stripe variable
+  // still applies, falling back to the container token.
+  const stripeFill = toneLevel === null
+    ? 'var(--ai-table-stripe-bg, var(--ai-color-surface-container))'
+    : striped ? tonedFill : 'transparent';
+  // The column menu is a portaled overlay: level 2 in surface mode, whatever the table's own level.
+  const columnMenuSurface = useSurfaceOverlay();
   // Row-level borders below are set directly in JS (not through
   // --ai-table-border, which only reaches the cells' borderRight — see that
   // usage further down), so a flagged row's dashed border needs its own
   // read of the effective borderStyle to respect `overrides={{ borderStyle:
   // 'none' }}` instead of always drawing a border regardless.
-  const effectiveBorderStyle = overrides?.borderStyle ?? DataTableThemeSlice.defaultState.borderStyle;
-  useInjectInteractionStyles();
-
+  // Only the dashed subtheme row border still needs the row line in JS; plain row and column lines come from the
+  // slice's `--ai-table-row-border` / `--ai-table-column-border`. Read like `striped`: instance, then theme, then default.
+  const effectiveBorderStyle = effectiveTable.rowLines.line;
   // Column show/hide (issue #340). `visibleColumns` is what every render
   // loop below (colgroup, header row, body cells) actually iterates over --
   // a hidden column occupies no grid position at all, not just a
@@ -928,24 +1040,40 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     ...visibleColumns.filter(c => c.pinned === 'right'),
   ];
 
-  // Filtering happens BEFORE sorting -- useTableSort receives filteredData,
-  // not the raw data prop, so aria-rowcount/the pagination footer/the
-  // virtualization windowing math downstream all already reflect the
-  // filtered count without needing their own separate awareness that
-  // filtering happened at all.
-  const { quickFilterValue, filteredData, handleQuickFilterChange } = useTableQuickFilter({
-    data,
+  // One rendering path (issue #905): the table only ever asks a data source
+  // for a range of rows -- an array `data` is wrapped in the built-in array
+  // source (quick filter -> sort -> slice, synchronously), so it behaves
+  // exactly as it did when the table did that itself. `quickFilter`/
+  // `sortBy` below are just STATE; useDataSourceRows turns them into the
+  // query. A non-array source with `pagination={false}` is virtualized
+  // instead (issue #905 phase 2): fixed-size blocks of it are cached and
+  // requested as the visible window moves, see useDataSourceBlocks.
+  const isArrayData = Array.isArray(data);
+  const paged = pagination;
+  const virtual = !pagination && !isArrayData;
+  const quickFilterFieldsKey = quickFilterFields?.join(',');
+  const arrayDataSource = useMemo<DataTableDataSource<T> | null>(
+    () => (Array.isArray(data) ? createArrayDataSource(data, { columns, quickFilterFields }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- quickFilterFieldsKey stands in for quickFilterFields, see useTableQuickFilter.
+    [data, columns, quickFilterFieldsKey]
+  );
+  const dataSource = (arrayDataSource ?? data) as DataTableDataSource<T>;
+  // The most recent totalCount a data source reported -- what
+  // `datatable:filtered` reports as matchCount for a source (its real count
+  // isn't known until it answers).
+  const [knownTotal, setKnownTotal] = useState<number | null>(null);
+
+  const { quickFilterValue, handleQuickFilterChange } = useTableQuickFilter({
     columns,
     quickFilterValue: controlledQuickFilterValue,
     defaultQuickFilterValue,
     onQuickFilterChange,
     tableId: id,
     quickFilterFields,
+    getMatchCount: value => (Array.isArray(data) ? filterRows(data, columns, quickFilterFields, value).length : knownTotal ?? 0),
   });
 
-  const { sortBy, sortedData, handleSort } = useTableSort({
-    data: filteredData,
-    columns,
+  const { sortBy, handleSort } = useTableSort({
     sortBy: controlledSortBy,
     defaultSortBy,
     onSortChange,
@@ -1013,7 +1141,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // Math.max/`TEXT_LINE_HEIGHT_PX`-plus-padding approach
   // `DENSITY_ROW_HEIGHT_PX` itself already uses -- sidesteps the whole
   // feedback path structurally rather than trying to dampen it.
-  const headerHeight = DENSITY_HEADER_HEIGHT_PX[effectiveDensity];
+  const headerHeight = metrics.headerHeightPx[effectiveDensity];
 
   // defaultPageSize="auto" / the dropdown's own "Auto" option (issue #364,
   // #419): reuses the exact same live measurement that already drives
@@ -1070,12 +1198,18 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // Pagination — page-index math shared with <Pagination> via the
   // usePagination hook (src/components/shared/usePagination.ts), so there's
   // exactly one page-clamping/controlled-state implementation, not two that
-  // can drift. `paginatedData` below still short-circuits entirely when
-  // `pagination` is false, same as before this hook existed — step 3's
-  // virtualization then windows across the whole sorted array instead of
-  // one page at a time.
-  const { currentPage: validCurrentPage, totalPages, goToPage: paginationGoToPage } = usePagination({
-    totalItems: sortedData.length,
+  // can drift. When `paged` is false (array `data` with
+  // `pagination={false}`) the one query asks for every row, and step 3's
+  // virtualization windows across the whole sorted array instead of one
+  // page at a time.
+  //
+  // `totalItems` is the last totalCount the data source reported, fed back
+  // from below (`knownTotal`): the query needs the clamped page, the page
+  // clamp needs the total, and the total comes from the query. Until the
+  // first answer the page isn't clamped at all (an unknown total can't
+  // shrink it).
+  const { currentPage: validCurrentPage, totalPages: pagesFromTotal, goToPage: paginationGoToPage } = usePagination({
+    totalItems: knownTotal ?? Number.MAX_SAFE_INTEGER,
     pageSize: effectivePageSize,
     page: controlledPage,
     defaultPage,
@@ -1085,46 +1219,151 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     },
   });
 
-  const paginatedData = useMemo(() => {
-    if (!pagination) return sortedData;
-    const start = (validCurrentPage - 1) * effectivePageSize;
-    return sortedData.slice(start, start + effectivePageSize);
-  }, [sortedData, validCurrentPage, effectivePageSize, pagination]);
+  // Before the first answer there is no page count to show or navigate to.
+  const totalPages = knownTotal === null ? validCurrentPage : pagesFromTotal;
+  const queryStart = paged ? (validCurrentPage - 1) * effectivePageSize : 0;
+  const {
+    rows: loadedRows,
+    totalCount: rowsTotalCount,
+    rowsStart,
+    status: rowsLoadStatus,
+    retry: retryRows,
+    isAsync: isAsyncSource,
+    committedFilter,
+  } = useDataSourceRows<T>({
+    disabled: virtual,
+    source: dataSource,
+    start: queryStart,
+    count: paged ? effectivePageSize : Number.POSITIVE_INFINITY,
+    sortBy,
+    quickFilter: quickFilterValue,
+    tableId: id,
+    // An async source debounces typing, so the return to page 1 happens
+    // when the filter actually becomes a request (a single request).
+    onFilterCommit: () => paginationGoToPage(1),
+  });
+  // Data virtualization (issue #905 phase 2): the block cache stands in for
+  // the page. `refreshNonce` restarts it (and returns the scroll to the top)
+  // on `datatable:refresh`, a Retry, or a new source identity.
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [seenSource, setSeenSource] = useState(dataSource);
+  if (seenSource !== dataSource) {
+    setSeenSource(dataSource);
+    // An array's wrapper source changes identity with every new array; that
+    // must not return the scroll to the top (append-as-you-scroll).
+    if (!isArrayData) setRefreshNonce(n => n + 1);
+  }
+  const blocks = useDataSourceBlocks<T>({
+    source: dataSource,
+    enabled: virtual,
+    blockSize,
+    sortBy,
+    quickFilter: committedFilter,
+    refreshNonce,
+    tableId: id,
+  });
+  const loadedTotalCount = virtual ? blocks.totalCount : rowsTotalCount;
+  if (loadedTotalCount !== null && loadedTotalCount !== knownTotal) setKnownTotal(loadedTotalCount);
+  const retryLoad = () => {
+    retryRows();
+    if (virtual) setRefreshNonce(n => n + 1);
+  };
+  // Block errors are shown per block, as an error row; only a page's failure is a banner.
+  const loadStatus = virtual ? 'ready' : rowsLoadStatus;
+
+  // What every consumer of "the rows" below uses: the loaded range, in the
+  // order the data source returned it. (`paginatedData` before issue #905.)
+  // Virtualized, that is every row currently cached, in index order.
+  const paginatedData = virtual ? blocks.loadedRows : loadedRows;
+  // The whole result set's size, not just what's loaded.
+  const totalCount = loadedTotalCount ?? 0;
+  const isLoading = loadStatus === 'loading';
+  // Rows from an earlier request stay on screen while the requested one
+  // loads or after it failed; they're dimmed so they don't pass for it.
+  // (Never for an array, which is always ready, or before any rows exist.)
+  const isStale = loadStatus !== 'ready' && paginatedData.length > 0;
+
+  // `datatable:refresh` (issue #905): a mutation elsewhere invalidates this
+  // table's rows. A no-op re-render for an array `data`.
+  useAIEvent('datatable:refresh', payload => {
+    if (payload.id === id) retryLoad();
+  });
 
   // A page number valid for the old, larger result set can easily be past
   // the end of a smaller filtered one -- reset to page 1 on every filter
   // change, the same explicit `paginationGoToPage(1)` call the page-size
   // dropdown's own onChange already makes for the identical reason, rather
   // than relying on usePagination's own clamping (which would land on
-  // whatever the new LAST valid page is, not necessarily page 1).
+  // whatever the new LAST valid page is, not necessarily page 1). For an
+  // async source this waits for the debounced commit instead (see
+  // `onFilterCommit` above), so typing on page 3 makes one request, not an
+  // immediate one for page 1 with the old filter and another after.
   const handleQuickFilterInputChange = (value: string) => {
     handleQuickFilterChange(value);
-    paginationGoToPage(1);
+    if (!isAsyncSource) paginationGoToPage(1);
   };
 
-  // CSV export (issue #338) -- exports `sortedData`, the FULL filtered +
-  // sorted dataset (post-quickFilter, post-sort, pre-pagination-slice), not
-  // just `paginatedData` (the current page). "Export everything I'm
-  // currently looking at, filtered and ordered the way I set it up" is the
-  // useful default every competitor's own free CSV export already matches;
-  // exporting only the current page would silently drop every other page's
-  // rows, which is not what a user reaching for "export" expects. Uses
-  // `visibleColumns` (issue #340), not the full `columns` -- a column the
-  // user has explicitly hidden shouldn't reappear in the exported file
-  // either, matching "export what I can currently see."
-  const handleCsvExport = () => {
-    downloadCsvFile(csvExportFileName, columnsToCsv(visibleColumns, sortedData));
-    aiBus.emit('datatable:exported', { id, rowCount: sortedData.length });
+  // A source's page/sort/filter are all server-side, so a new sort starts
+  // from the first page. (An array keeps the current page, as it always
+  // has: re-sorting just re-slices the same page.)
+  const handleSortClick = (key: string, shiftKey: boolean) => {
+    handleSort(key, shiftKey);
+    if (!isArrayData) paginationGoToPage(1);
   };
+
+  // CSV export (issue #338) -- exports the FULL filtered + sorted dataset
+  // (post-quickFilter, post-sort, pre-pagination-slice), not just the
+  // current page. "Export everything I'm currently looking at, filtered
+  // and ordered the way I set it up" is the useful default every
+  // competitor's own free CSV export already matches; exporting only the
+  // current page would silently drop every other page's rows, which is not
+  // what a user reaching for "export" expects. The rows come from the data
+  // source's `exportRows` (the array source has one), so there's no button
+  // when a source doesn't provide it. Uses `visibleColumns` (issue #340),
+  // not the full `columns` -- a column the user has explicitly hidden
+  // shouldn't reappear in the exported file either, matching "export what
+  // I can currently see."
+  const canExportCsv = typeof dataSource.exportRows === 'function';
+  const exportAbortRef = useRef<AbortController | null>(null);
+  const handleCsvExport = () => {
+    if (!dataSource.exportRows) return;
+    exportAbortRef.current?.abort();
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+    const finish = (exported: T[]) => {
+      downloadCsvFile(csvExportFileName, columnsToCsv(visibleColumns, exported));
+      aiBus.emit('datatable:exported', { id, rowCount: exported.length });
+    };
+    const answer = dataSource.exportRows({ sortBy, quickFilter: quickFilterValue, signal: controller.signal });
+    if (Array.isArray(answer)) finish(answer);
+    // A failed export has nothing to download; the table's own loading
+    // state is unaffected.
+    else answer.then(exported => { if (!controller.signal.aborted) finish(exported); }, () => {});
+  };
+  useEffect(() => () => exportAbortRef.current?.abort(), []);
 
   // Row selection. `pageOffset` is 0 when pagination is disabled
-  // (`paginatedData` is already the full sorted array in that case, so its
-  // own index is already dataset-absolute) and the current page's starting
-  // offset otherwise -- used only for the index-based selection-key
-  // fallback below, entirely separate from `rowKey`'s own existing
-  // page-relative index contract (`actualIndex` in the row-render loop),
-  // which this doesn't change.
-  const pageOffset = pagination ? (validCurrentPage - 1) * effectivePageSize : 0;
+  // (the loaded rows are already the full sorted array in that case, so
+  // their own index is already dataset-absolute) and the current page's
+  // starting offset otherwise -- used only for the index-based
+  // selection-key fallback below, entirely separate from `rowKey`'s own
+  // existing page-relative index contract (`actualIndex` in the row-render
+  // loop), which this doesn't change.
+  const pageOffset = queryStart;
+  // Header "select all" means every matching row only for a data source
+  // that can list their keys; an array `data` keeps selecting the current
+  // page, as it always has.
+  const allKeysSource = !isArrayData && typeof dataSource.getAllKeys === 'function' ? dataSource : null;
+  const selectAllAbortRef = useRef<AbortController | null>(null);
+  const getAllMatchingKeys = allKeysSource
+    ? () => {
+        selectAllAbortRef.current?.abort();
+        const controller = new AbortController();
+        selectAllAbortRef.current = controller;
+        return allKeysSource.getAllKeys!({ sortBy, quickFilter: quickFilterValue, signal: controller.signal });
+      }
+    : undefined;
+  useEffect(() => () => selectAllAbortRef.current?.abort(), []);
 
   const {
     selectedKeySet,
@@ -1144,6 +1383,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     rowKey,
     pageOffset,
     currentPageRecords: paginatedData,
+    getAllKeys: getAllMatchingKeys,
   });
 
   const {
@@ -1164,7 +1404,10 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     onEditingKeysChange,
     tableId: id,
     rowKey,
-    data,
+    // The raw array for an array `data`; for a data source only the
+    // loaded rows are known, so a row being edited that has since paged
+    // out of view drops out of the co-grid.
+    data: Array.isArray(data) ? data : paginatedData,
     currentPageRecords: paginatedData,
     maxEditingRows,
   });
@@ -1215,9 +1458,10 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
         .filter((e): e is { key: string; record: T; index: number } => e !== null)
     : [];
 
-  const totalItems = paginatedData.length;
+  // Virtualized, the scroll area spans the whole result set, loaded or not.
+  const totalItems = virtual ? totalCount : paginatedData.length;
 
-  const { startIndex, endIndex, isAutoHeight, onScroll } = useTableVirtualization({
+  const { startIndex, endIndex: windowEnd, windowSize, isAutoHeight, onScroll } = useTableVirtualization({
     bodyRef,
     itemHeight,
     containerHeight,
@@ -1232,10 +1476,38 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     // density change invalidates what the current scrollTop pixel offset
     // even means against the new row height, so the same reset-to-top
     // treatment applies.
-    resetKey: `${validCurrentPage}|${effectivePageSize}|${sortBy.map(d => `${d.key}:${d.direction}`).join(',')}|${quickFilterValue}|${itemHeight}`,
+    // `refreshNonce` does the same for a refresh/new source (data virtualization).
+    resetKey: `${validCurrentPage}|${effectivePageSize}|${sortBy.map(d => `${d.key}:${d.direction}`).join(',')}|${quickFilterValue}|${itemHeight}|${refreshNonce}`,
   });
+  // Until block 0 has reported the total there is nothing to cap the window
+  // at: the body shows a viewport of placeholder rows instead of nothing.
+  const endIndex = virtual && loadedTotalCount === null ? startIndex + windowSize : windowEnd;
 
-  const visibleRows = paginatedData.slice(startIndex, endIndex);
+  // Rows being edited stay cached, whichever block they are in.
+  const pinnedKeys = useMemo<ReadonlySet<string>>(() => new Set<string>(), []);
+  useBlockWindow(blocks, {
+    enabled: virtual,
+    visibleStart: startIndex,
+    visibleEnd: endIndex,
+    maxCachedBlocks,
+    pinnedKeys: virtual ? editingKeySet : pinnedKeys,
+    rowKey,
+  });
+  const isVirtualWindowLoading = virtual && blocks.isWindowLoading(startIndex, endIndex);
+
+  // Virtualized, a slot that isn't a loaded row holds `undefined` here; the
+  // row loop renders a placeholder or error row for it instead.
+  const visibleRows = virtual
+    ? Array.from({ length: Math.max(0, endIndex - startIndex) }, (_, k) => {
+        const slot = blocks.getRow(startIndex + k);
+        return (slot.kind === 'row' ? slot.row : undefined) as T;
+      })
+    : paginatedData.slice(startIndex, endIndex);
+  const getRecordAt = (index: number): T | undefined => {
+    if (!virtual) return paginatedData[index];
+    const slot = blocks.getRow(index);
+    return slot.kind === 'row' ? slot.row : undefined;
+  };
 
   // The OTHER direction of issue #371's own empty<->populated crossfade --
   // reported directly: clicking "Load Data" from the empty view "just
@@ -1277,7 +1549,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // guessed timeout -- this codebase's own standing e2e discipline
   // ("wait for a real signal, never a fixed sleep," AGENTS.md) applies
   // exactly as much to a one-shot mount animation as to a test.
-  const isShowingEmptyState = sortedData.length === 0 && !!emptyState;
+  const isShowingEmptyState = loadedTotalCount === 0 && !!emptyState;
   const wasShowingEmptyStateRef = useRef(isShowingEmptyState);
   const [justLeftEmptyState, setJustLeftEmptyState] = useState(false);
   useLayoutEffect(() => {
@@ -1318,7 +1590,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // backup timeout closes that gap without weakening the precise event-
   // driven path above -- it only ever fires if onAnimationEnd genuinely
   // never did, and is long enough (2s) to never race a real, even
-  // consumer-customized `--ai-transition-duration-normal`.
+  // consumer-customized `--ai-duration-normal`.
   useEffect(() => {
     if (!justLeftEmptyState) return;
     const timeoutId = setTimeout(() => setJustLeftEmptyState(false), 2000);
@@ -1370,13 +1642,14 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     if (totalItems < lastObservedTotalItemsRef.current) firedEndReachedForRef.current = null;
     lastObservedTotalItemsRef.current = totalItems;
 
-    if (pagination || totalItems === 0) return;
+    // A virtualized data source loads on its own as the window moves.
+    if (paged || virtual || totalItems === 0) return;
     if (endIndex < totalItems - endReachedThreshold) return;
     if (firedEndReachedForRef.current === totalItems) return;
     firedEndReachedForRef.current = totalItems;
     onEndReached?.();
     aiBus.emit('datatable:end_reached', { id, loadedCount: totalItems });
-  }, [pagination, totalItems, endIndex, endReachedThreshold, onEndReached, id]);
+  }, [paged, virtual, totalItems, endIndex, endReachedThreshold, onEndReached, id]);
 
   // Grid coordinate layout: column 0 is the selection checkbox/radio column
   // when `selectable` and not `hideSelectionColumn`, otherwise column
@@ -1418,12 +1691,135 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
     tableRef,
     bodyRef,
     columnCount: gridColumnCount,
-    pageRowCount: paginatedData.length,
+    // Virtualized, every row of the result set is navigable, loaded or not.
+    pageRowCount: totalItems,
     itemHeight,
     startIndex,
     endIndex,
   });
   const isFocusedCell = (row: number, col: number) => focusedRow === row && focusedCol === col;
+
+  // Data virtualization (issue #905 phase 2): a row whose block isn't
+  // loaded. A placeholder keeps the row's height, its `aria-rowindex` and
+  // its grid cells (so keyboard focus can land on it and stay when the row
+  // arrives -- the same <tr> and <td>s are reused, see the row key), with a
+  // Skeleton in each cell (decorative, so hidden from assistive technology).
+  // A failed block shows its error and a Retry button once, on the first of
+  // its rows in the window; its other rows stay blank at the same height.
+  const renderVirtualPlaceholderRow = (actualIndex: number) => {
+    const slot = blocks.getRow(actualIndex);
+    const rowStyle: React.CSSProperties = {
+      height: `${itemHeight}px`,
+      borderBottom: 'var(--ai-table-row-border, thin solid var(--ai-color-border))',
+      backgroundColor: actualIndex % 2 === 0 ? 'transparent' : stripeFill,
+    };
+    const stripeRowAttrs = actualIndex % 2 === 0 ? {} : stripeAttrs;
+    const key = `vrow-${actualIndex}`;
+    const gridRow = actualIndex + 1;
+    const pinnedBackground = `linear-gradient(${rowStyle.backgroundColor}, ${rowStyle.backgroundColor}), ${baseFill}`;
+    // The selection and row-command columns are grid columns in a loaded row
+    // (0 and the last), so they need the same coordinates here: otherwise
+    // ArrowUp/Down from either column stalls at a loading or failed block.
+    const selectionCell = selectable && !hideSelectionColumn && (
+      <td
+        data-ai-grid-row={gridRow}
+        data-ai-grid-col={0}
+        tabIndex={isFocusedCell(gridRow, 0) ? 0 : -1}
+        className="ai-focus-ring"
+        style={{
+          padding: `${metrics.selectionCellPaddingVPx[effectiveDensity]}px 0.5rem`,
+          // Pinned like a loaded row's selection cell, so the column doesn't
+          // scroll away on these rows while staying fixed on loaded ones.
+          ...(selectionColumnPinned ? { position: 'sticky', left: 0, zIndex: 1, background: pinnedBackground } : {}),
+        }}
+      />
+    );
+    const commandCol = colOffset + visibleColumns.length;
+    const commandCell = hasRowCommands && (
+      <td
+        data-ai-grid-row={gridRow}
+        data-ai-grid-col={commandCol}
+        tabIndex={isFocusedCell(gridRow, commandCol) ? 0 : -1}
+        className="ai-focus-ring"
+        style={{
+          padding: 'var(--ai-table-cell-padding)',
+          ...(rowCommandsColumnPinned ? { position: 'sticky', right: 0, zIndex: 1, background: pinnedBackground } : {}),
+        }}
+      />
+    );
+    if (slot.kind === 'error') {
+      // A failed row keeps the placeholder's grid cells (one focusable cell
+      // per column, same coordinates and roving tabIndex) so ArrowUp/Down
+      // move through it. The error text and Retry sit in the first data
+      // cell of the block's first row; Retry stays a normal tabbable button
+      // inside that cell. The block's other rows name their first data cell
+      // with the load-error string instead.
+      const showRetry = actualIndex === startIndex || Math.floor((actualIndex - 1) / blockSize) !== slot.blockIndex;
+      return (
+        <tr key={key} aria-rowindex={actualIndex + 2} data-ai-block-error="true" {...stripeRowAttrs} style={rowStyle}>
+          {selectionCell}
+          {displayColumns.map((col, colIndex) => {
+            const gridCol = colOffset + colIndex;
+            const isFirst = colIndex === 0;
+            return (
+              <td
+                key={col.key}
+                data-ai-grid-row={gridRow}
+                data-ai-grid-col={gridCol}
+                tabIndex={isFocusedCell(gridRow, gridCol) ? 0 : -1}
+                className="ai-focus-ring"
+                {...(isFirst && !showRetry ? { 'aria-label': strings.loadError } : {})}
+                style={{
+                  padding: 'var(--ai-table-cell-padding)',
+                  overflow: isFirst && showRetry ? 'visible' : 'hidden',
+                  borderRight: 'var(--ai-table-column-border, none)',
+                  color: resolveSubtheme('error').color,
+                  ...getPinnedCellStyle(col, false, pinnedBackground),
+                }}
+              >
+                {isFirst && showRetry && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', whiteSpace: 'nowrap' }}>
+                    <span role="alert">{strings.loadError}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => blocks.retryBlock(slot.blockIndex)}>
+                      {strings.retryLoad}
+                    </Button>
+                  </span>
+                )}
+              </td>
+            );
+          })}
+          {commandCell}
+        </tr>
+      );
+    }
+    return (
+      <tr key={key} aria-rowindex={actualIndex + 2} data-ai-placeholder="true" {...stripeRowAttrs} style={rowStyle}>
+        {selectionCell}
+        {displayColumns.map((col, colIndex) => {
+          const gridCol = colOffset + colIndex;
+          return (
+            <td
+              key={col.key}
+              data-ai-grid-row={gridRow}
+              data-ai-grid-col={gridCol}
+              tabIndex={isFocusedCell(gridRow, gridCol) ? 0 : -1}
+              className="ai-focus-ring"
+              {...(colIndex === 0 ? { 'aria-label': strings.loadingRows } : {})}
+              style={{
+                padding: 'var(--ai-table-cell-padding)',
+                overflow: 'hidden',
+                borderRight: 'var(--ai-table-column-border, none)',
+                ...getPinnedCellStyle(col, false, pinnedBackground),
+              }}
+            >
+              <Skeleton shape="text" width="70%" />
+            </td>
+          );
+        })}
+        {commandCell}
+      </tr>
+    );
+  };
 
   // Cross-fades the row set when density OR pagination changes
   // (issues #499/#517) instead of snapping instantly -- see this
@@ -1716,7 +2112,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
       position: 'sticky',
       [isLeft ? 'left' : 'right']: `${offset}px`,
       zIndex: isHeader ? Z_INDEX.STICKY + 1 : 1,
-      background: isHeader ? 'var(--ai-bg-container, #f9fafb)' : rowBackground,
+      background: isHeader ? tonedFill : rowBackground,
     };
   }
 
@@ -1728,7 +2124,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
   // rather than a persistent ref -- this renders inside two different <th>
   // shapes (sortable-button and plain), so there's no single stable ref to
   // reuse between them. Deliberately NOT part of the roving-tabindex/
-  // data-grid-* coordinate model (no data-grid-row/col, no isFocusedCell) --
+  // data-grid-* coordinate model (no data-ai-grid-row/col, no isFocusedCell) --
   // same documented scope limit as any other custom interactive content
   // inside a cell (see useTableKeyboardNav's own header comment): it's a
   // second focusable target inside the column's header cell, reachable via
@@ -1776,7 +2172,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
         // very next synthetic mousemove could be dispatched before this
         // attach actually lands. This attribute gives a test something
         // concrete to poll for instead of guessing a delay.
-        data-resizing={isResizing(col.key) ? 'true' : undefined}
+        data-ai-resizing={isResizing(col.key) ? 'true' : undefined}
         tabIndex={0}
         className="ai-focus-ring"
         onMouseDown={onDown}
@@ -1830,13 +2226,13 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
           style={{
             width: '0.125rem',
             height: '100%',
-            borderRadius: 'var(--ai-radius-sm, 0.25rem)',
+            ...cornerRadius('var(--ai-radius-sm)'),
             // Issue #402: accent, not primary, once actually resizing --
             // same reasoning as Splitter's own drag-handle and
             // FileUpload's dropzone: a momentary active-resize highlight,
             // distinct from DataTable's own persistent row-selection
             // color (which stays primary).
-            background: isResizing(col.key) ? 'var(--ai-color-accent, #8b5cf6)' : 'var(--ai-border, #e5e7eb)',
+            background: isResizing(col.key) ? 'var(--ai-color-accent)' : 'var(--ai-color-border)',
           }}
         />
       </div>
@@ -1845,13 +2241,14 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
 
   return (
     <div
+      {...surface.attrs}
       style={{
         display: 'flex',
         flexDirection: 'column',
-        border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-        borderRadius: 'var(--ai-radius-lg, 0.5rem)',
+        border: `${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
+        ...cornerRadius('var(--ai-radius-lg)'),
         overflow: 'hidden',
-        background: 'var(--ai-bg-surface, #ffffff)',
+        background: surface.background ?? 'var(--ai-color-surface)',
         fontFamily: 'inherit',
         width: '100%',
         height: isAutoHeight ? '100%' : undefined,
@@ -1860,6 +2257,8 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
         ...vars,
       }}
     >
+      <InstanceOverrideScope sliceId={tableGrouped.id} groups={overriddenGroups}>
+      {surface.wrap(<>
       {/* Top Toolbar — a single, always-mounted (not toggled by any
           runtime state as a WHOLE) bar combining search, bulk-selection
           status/actions, density, CSV export, column visibility, and any
@@ -1871,7 +2270,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
           narrower visibility trick, the same one this used to apply to a
           whole separate second row. */}
       {(quickFilter || densitySelector || csvExport || columnVisibility || selectable || renderToolbarExtra || showCoGridToggle) && (
-        <div style={{ padding: '0.625rem 1rem', borderBottom: '0.0625rem solid var(--ai-border, #e5e7eb)', flex: '0 0 auto' }}>
+        <div style={{ padding: '0.625rem 1rem', borderBottom: 'thin solid var(--ai-color-border)', flex: '0 0 auto' }}>
           <Toolbar>
             {quickFilter && (
               <Toolbar.Left>
@@ -1886,12 +2285,12 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                     width: '100%',
                     maxWidth: '20rem',
                     boxSizing: 'border-box',
-                    padding: 'var(--ai-padding-xs, 0.375rem 0.625rem)',
-                    border: '0.0625rem solid var(--ai-border, #d1d5db)',
-                    borderRadius: 'var(--ai-radius-md, 0.375rem)',
+                    padding: 'var(--ai-padding-xs)',
+                    border: 'thin solid var(--ai-color-border)',
+                    ...cornerRadius('var(--ai-radius-md)'),
                     fontSize: '0.875rem',
-                    background: 'var(--ai-bg-surface, #ffffff)',
-                    color: 'var(--ai-text-primary, #111827)',
+                    background: 'var(--ai-color-surface)',
+                    color: 'var(--ai-color-text)',
                   }}
                 />
               </Toolbar.Left>
@@ -1915,7 +2314,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                     visibility: selectedKeySet.size > 0 ? 'visible' : 'hidden',
                   }}
                 >
-                  <span style={{ fontSize: '0.875rem', fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-text-primary, #111827)' }}>
+                  <span style={{ fontSize: '0.875rem', fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-color-text)' }}>
                     {selectedKeySet.size} selected
                   </span>
                   {renderBulkActions?.(Array.from(selectedKeySet), { startEditingRows })}
@@ -2039,19 +2438,19 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                     // #592 caught in the letter-based version -- there's
                     // no visible TEXT label here for the accessible name
                     // to have to contain.
-                    options={(['compact', 'normal', 'spacious'] as const).map(d => {
-                      const DensityIcon = DENSITY_OPTION_ICON[d];
+                    options={(['sm', 'md', 'lg'] as const).map(d => {
+                      const DensityIcon = DENSITY_OPTION_ICON[d]!;
                       return {
                         value: d,
                         icon: <DensityIcon size="1em" />,
-                        label: <VisuallyHidden>{strings.densityOptionLabel(d)}</VisuallyHidden>,
+                        label: <VisuallyHidden>{strings.densityOptionLabel(DENSITY_OPTION_NAME[d])}</VisuallyHidden>,
                       };
                     })}
                     value={liveDensity}
                     onChange={next => handleDensityChange(next as TableDensity)}
                   />
                 )}
-                {csvExport && (
+                {csvExport && canExportCsv && (
                   // title alongside aria-label, matching EditCoGrid's own
                   // established icon-only-button pattern (its Reset/Save/
                   // Cancel buttons) -- Gemini's review of #592 correctly
@@ -2081,12 +2480,15 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   <Menu.Root>
                     <Menu.Trigger render={<Button type="button" size="sm" variant="outline" aria-label={strings.columnsButtonLabel} title={strings.columnsButtonLabel} icon={<Columns3 size="1em" />} />} />
                     <Menu.Portal container={targetDocument?.body}>
-                      <Menu.Positioner align="end" sideOffset={4} collisionAvoidance={DROPDOWN_COLLISION} style={{ zIndex: Z_INDEX.DROPDOWN }}>
+                    <PortalBoundary>
+                      <Menu.Positioner {...boundary} align="end" sideOffset={4} collisionAvoidance={DROPDOWN_COLLISION} style={{ zIndex: Z_INDEX.DROPDOWN }}>
                       <Menu.Popup
                         className="ai-focus-ring"
+                        data-ai-domain="surface"
+                        {...columnMenuSurface.attrs}
                         style={{
-                          ...menuPopupStyle('--ai-shadow-md'),
-                          borderRadius: 'var(--ai-radius-md, 0.375rem)',
+                          ...menuPopupStyle('--ai-shadow-md', columnMenuSurface),
+                          ...cornerRadius('var(--ai-radius-md)'),
                         }}
                       >
                         {/*
@@ -2170,6 +2572,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                         })()}
                       </Menu.Popup>
                       </Menu.Positioner>
+                    </PortalBoundary>
                     </Menu.Portal>
                   </Menu.Root>
                   </OverlayCSP>
@@ -2231,6 +2634,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
         }}
       >
         <table
+          {...pickDataAttributes(rest)}
           ref={tableRef}
           role="grid"
           // Reflects the FULL dataset (not just the current virtualization
@@ -2244,7 +2648,10 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
           // the DOM, unlike rows, so aria-colindex per cell isn't needed
           // (the spec only calls for it when the DOM column set is a
           // subset of the full one).
-          aria-rowcount={1 + sortedData.length}
+          // -1 is ARIA's "total unknown" until a data source's first answer.
+          aria-rowcount={loadedTotalCount === null ? -1 : 1 + loadedTotalCount}
+          // The rows on screen are the previous request's while a new one loads.
+          aria-busy={isLoading || isVirtualWindowLoading ? true : undefined}
           aria-colcount={gridColumnCount}
           onKeyDown={e => {
             // Space toggles the focused row's own selection -- the
@@ -2265,7 +2672,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
               (target.tagName === 'TD' || target.tagName === 'TH')
             ) {
               const rowIndex = focusedRow - 1; // grid row 0 is the header
-              const record = paginatedData[rowIndex];
+              const record = getRecordAt(rowIndex);
               if (record) {
                 e.preventDefault();
                 toggleRowSelected(getSelectionKey(record, rowIndex), rowIndex);
@@ -2308,9 +2715,10 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
               position: 'sticky',
               top: 0,
               zIndex: Z_INDEX.STICKY,
-              background: 'var(--ai-bg-container, #f9fafb)',
-              borderBottom: '0.0625rem solid var(--ai-border, #e5e7eb)',
+              background: tonedFill,
+              borderBottom: 'thin solid var(--ai-color-border)',
             }}
+            {...tonedAttrs}
           >
             <tr aria-rowindex={1}>
               {selectable && !hideSelectionColumn && (
@@ -2327,19 +2735,20 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                     // breathing room the way every other header does; 0.5rem
                     // each side leaves a comfortable ~28px content box for
                     // an 18px checkbox, well inside the declared 44px.
-                    padding: `${DENSITY_SELECTION_HEADER_PADDING_V_PX[effectiveDensity]}px 0.5rem`,
+                    padding: `${DENSITY_SELECTION_HEADER_PADDING_V[effectiveDensity]} 0.5rem`,
                     width: `${SELECTION_COLUMN_WIDTH_PX}px`,
                     ...(selectionColumnPinned
-                      ? { position: 'sticky', left: 0, zIndex: Z_INDEX.STICKY + 1, background: 'var(--ai-bg-container, #f9fafb)' }
+                      ? { position: 'sticky', left: 0, zIndex: Z_INDEX.STICKY + 1, background: tonedFill }
                       : {}),
                   }}
+                  {...(selectionColumnPinned ? tonedAttrs : {})}
                   // "Select all" makes no sense for a single-choice model --
                   // in 'single' mode this <th> renders no widget at all, so
                   // (mirroring the sortable/non-sortable data-column pattern
                   // just below) IT carries the grid-nav attributes directly
                   // instead of a nonexistent child widget.
                   {...(selectionMode === 'single'
-                    ? { 'data-grid-row': 0, 'data-grid-col': 0, tabIndex: isFocusedCell(0, 0) ? 0 : -1 }
+                    ? { 'data-ai-grid-row': 0, 'data-ai-grid-col': 0, tabIndex: isFocusedCell(0, 0) ? 0 : -1 }
                     : {})}
                   className={selectionMode === 'single' ? 'ai-focus-ring' : undefined}
                 >
@@ -2357,18 +2766,18 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       checked={allOnPageSelected}
                       indeterminate={!allOnPageSelected && someOnPageSelected}
                       onCheckedChange={() => toggleSelectAllOnPage()}
-                      aria-label="Select all rows on this page"
+                      aria-label={allKeysSource ? strings.selectAllMatchingRows : strings.selectAllRows}
                       className="ai-focus-ring"
-                      data-grid-row={0}
-                      data-grid-col={0}
+                      data-ai-grid-row={0}
+                      data-ai-grid-col={0}
                       tabIndex={isFocusedCell(0, 0) ? 0 : -1}
                       style={{
-                        all: 'unset',
+                        ...CONTROL_RESET,
                         width: '1.125rem',
                         height: '1.125rem',
-                        borderRadius: 'var(--ai-radius-sm, 0.25rem)',
-                        border: `0.0625rem solid ${allOnPageSelected || someOnPageSelected ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)'}`,
-                        background: allOnPageSelected || someOnPageSelected ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-bg-surface, #ffffff)',
+                        ...cornerRadius('var(--ai-radius-sm)'),
+                        border: `thin solid ${allOnPageSelected || someOnPageSelected ? 'var(--ai-color-primary)' : 'var(--ai-color-border)'}`,
+                        background: allOnPageSelected || someOnPageSelected ? 'var(--ai-color-primary)' : 'var(--ai-color-surface)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -2377,7 +2786,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       }}
                     >
                       <BaseCheckbox.Indicator
-                        style={{ color: 'var(--ai-color-primary-text, #ffffff)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex' }}
+                        style={{ color: 'var(--ai-color-on-primary)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex' }}
                       >
                         {allOnPageSelected ? '✓' : '−'}
                       </BaseCheckbox.Indicator>
@@ -2399,6 +2808,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   <th
                     key={col.key}
                     ref={col.pinned ? registerHeaderCellRef(col.key) : undefined}
+                    {...(col.pinned ? tonedAttrs : {})}
                     // Not itself part of the roving-tabindex/data-grid-*
                     // scheme when sortable -- the <button> below is the
                     // real focus target for that case (the APG's own
@@ -2406,7 +2816,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                     // only carries those attributes for a non-sortable
                     // column, where it's the cell target itself instead.
                     {...(!isSortable
-                      ? { 'data-grid-row': 0, 'data-grid-col': gridCol, tabIndex: isFocusedCell(0, gridCol) ? 0 : -1 }
+                      ? { 'data-ai-grid-row': 0, 'data-ai-grid-col': gridCol, tabIndex: isFocusedCell(0, gridCol) ? 0 : -1 }
                       : {})}
                     className={!isSortable ? 'ai-focus-ring' : undefined}
                     aria-sort={
@@ -2422,9 +2832,9 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       // comment on why.
                       padding: isSortable
                         ? 0
-                        : 'var(--ai-table-header-padding, var(--ai-padding-md, 0.75rem 1rem))',
+                        : 'var(--ai-table-header-padding)',
                       fontWeight: 'var(--ai-font-weight-semibold, 600)',
-                      color: 'var(--ai-text-primary, #111827)',
+                      color: 'var(--ai-color-text)',
                       cursor: isSortable ? undefined : 'default',
                       // A percentage height on the button below only
                       // resolves against a <th> with an explicit height of
@@ -2463,11 +2873,11 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       // before this was a <button> at all.
                       <button
                         type="button"
-                        onClick={e => handleSort(col.key, e.shiftKey)}
-                        title="Click to sort. Shift+click to add a secondary sort."
+                        onClick={e => handleSortClick(col.key, e.shiftKey)}
+                        title={strings.sortHint}
                         className="ai-focus-ring"
-                        data-grid-row={0}
-                        data-grid-col={gridCol}
+                        data-ai-grid-row={0}
+                        data-ai-grid-col={gridCol}
                         tabIndex={isFocusedCell(0, gridCol) ? 0 : -1}
                         style={{
                           display: 'flex',
@@ -2487,7 +2897,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                           width: '100%',
                           height: '100%',
                           boxSizing: 'border-box',
-                          padding: 'var(--ai-table-header-padding, var(--ai-padding-md, 0.75rem 1rem))',
+                          padding: 'var(--ai-table-header-padding)',
                           cursor: 'pointer',
                           userSelect: 'none',
                           background: 'none',
@@ -2552,9 +2962,9 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                               style={{
                                 fontSize: '0.625rem',
                                 fontWeight: 'var(--ai-font-weight-bold, 700)',
-                                color: 'var(--ai-color-primary-text, #ffffff)',
-                                background: 'var(--ai-color-primary, #3b82f6)',
-                                borderRadius: 'var(--ai-radius-xl, 999px)',
+                                color: 'var(--ai-color-on-primary)',
+                                background: 'var(--ai-color-primary)',
+                                ...cornerRadius('var(--ai-radius-xl)'),
                                 minWidth: '1rem',
                                 height: '1rem',
                                 display: 'inline-flex',
@@ -2581,16 +2991,17 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
               })}
               {hasRowCommands && (
                 <th
-                  data-grid-row={0}
-                  data-grid-col={colOffset + visibleColumns.length}
+                  data-ai-grid-row={0}
+                  data-ai-grid-col={colOffset + visibleColumns.length}
                   tabIndex={isFocusedCell(0, colOffset + visibleColumns.length) ? 0 : -1}
                   className="ai-focus-ring"
                   style={{
-                    padding: 'var(--ai-table-header-padding, var(--ai-padding-md, 0.75rem 1rem))',
+                    padding: 'var(--ai-table-header-padding)',
                     ...(rowCommandsColumnPinned
-                      ? { position: 'sticky', right: 0, zIndex: Z_INDEX.STICKY + 1, background: 'var(--ai-bg-container, #f9fafb)' }
+                      ? { position: 'sticky', right: 0, zIndex: Z_INDEX.STICKY + 1, background: tonedFill }
                       : {}),
                   }}
+                  {...(rowCommandsColumnPinned ? tonedAttrs : {})}
                 >
                   <VisuallyHidden>Row actions</VisuallyHidden>
                 </th>
@@ -2598,8 +3009,14 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
             </tr>
           </thead>
 
-          <tbody>
-            {sortedData.length === 0 && emptyState ? (
+          <tbody
+            data-ai-stale={isStale ? 'true' : undefined}
+            style={{
+              opacity: isStale ? 'var(--ai-datatable-stale-opacity, 0.55)' : undefined,
+              transition: 'opacity var(--ai-duration-fast) var(--ai-easing)',
+            }}
+          >
+            {loadedTotalCount === 0 && emptyState ? (
               // Header and (if pagination is on) the footer's own "0 of 0"
               // text already render normally around this -- only the row
               // area itself needs a stand-in. A single colSpan-ed row (not
@@ -2622,7 +3039,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       for the same structural reason) is the honest, safe
                       version: reuses ai-scale-in (opacity + transform,
                       already shared/injected by ThemeProvider -- no new
-                      keyframe needed) and the same --ai-transition-* tokens
+                      keyframe needed) and the same duration and easing tokens
                       the focus-ring fade/Toast's own animations already
                       use, which collapse to 0s automatically under
                       reducedMotion (theme/animation.tsx's own token
@@ -2636,7 +3053,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       transition-shorthand collision class of bug fixed for
                       Toast (issue #358) doesn't apply here -- checked, not
                       assumed. */}
-                  <div style={{ animation: 'ai-scale-in var(--ai-transition-duration-normal, 200ms) var(--ai-transition-easing, ease)' }}>
+                  <div style={{ animation: 'ai-scale-in var(--ai-duration-normal) var(--ai-easing)' }}>
                     {emptyState}
                   </div>
                 </td>
@@ -2656,7 +3073,11 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                 {/* Visible Rows */}
                 {visibleRows.map((record, relativeIndex) => {
                   const actualIndex = startIndex + relativeIndex;
-                  const key = rowKey ? rowKey(record, actualIndex) : actualIndex;
+                  if (virtual && (record === undefined || record === null)) return renderVirtualPlaceholderRow(actualIndex);
+                  // Virtualized rows are keyed by position, so a placeholder
+                  // and the row that replaces it share one <tr> (and its
+                  // cells), and focus on a cell survives the swap.
+                  const key = virtual ? `vrow-${actualIndex}` : rowKey ? rowKey(record, actualIndex) : actualIndex;
                   const subtheme = rowSubtheme?.(record, actualIndex);
                   const subthemeColors: Partial<SubthemeColors> | null =
                     typeof subtheme === 'string' ? resolveSubtheme(subtheme) : subtheme ?? null;
@@ -2691,13 +3112,13 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   // `visibleRows`) so this merges correctly across a
                   // virtualization window boundary, not just between rows
                   // that happen to be rendered at the same time.
-                  const prevRecord = actualIndex > 0 ? paginatedData[actualIndex - 1] : undefined;
-                  const nextRecord = actualIndex < paginatedData.length - 1 ? paginatedData[actualIndex + 1] : undefined;
+                  const prevRecord = actualIndex > 0 ? getRecordAt(actualIndex - 1) : undefined;
+                  const nextRecord = actualIndex < totalItems - 1 ? getRecordAt(actualIndex + 1) : undefined;
                   const prevRowSelected =
                     isRowSelected && prevRecord !== undefined && selectedKeySet.has(getSelectionKey(prevRecord, actualIndex - 1));
                   const nextRowSelected =
                     isRowSelected && nextRecord !== undefined && selectedKeySet.has(getSelectionKey(nextRecord, actualIndex + 1));
-                  const selectionAccentColor = 'var(--ai-color-primary, #3b82f6)';
+                  const selectionAccentColor = 'var(--ai-color-primary)';
                   const selectionFrameShadows: string[] = [];
                   if (isRowSelected && !prevRowSelected) selectionFrameShadows.push(`inset 0 0.125rem 0 0 ${selectionAccentColor}`);
                   if (isRowSelected && !nextRowSelected) selectionFrameShadows.push(`inset 0 -0.125rem 0 0 ${selectionAccentColor}`);
@@ -2731,7 +3152,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   const editingKey = editable ? getEditingKey(record, actualIndex) : null;
                   const isRowEditing = editingKey !== null && editingKeySet.has(editingKey);
                   const isPairedEditing = isRowEditing && currentPageEditingKeys.has(editingKey!);
-                  const editingAccentColor = 'var(--ai-color-quaternary, #a855f7)';
+                  const editingAccentColor = 'var(--ai-color-quaternary)';
                   const editingCapSize = isPairedEditing ? '0.1875rem' : '0.125rem';
                   const editingShadow = isRowEditing
                     ? `inset 0 ${editingCapSize} 0 0 ${editingAccentColor}, inset 0 -${editingCapSize} 0 0 ${editingAccentColor}`
@@ -2745,7 +3166,8 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   // rather than relying on the row's shared one.
                   const rowBackgroundColor = subthemeColors?.background
                     ? subthemeColors.background
-                    : actualIndex % 2 === 0 ? 'transparent' : 'var(--ai-table-stripe-bg, var(--ai-bg-container, #f9fafb))';
+                    : actualIndex % 2 === 0 ? 'transparent' : stripeFill;
+                  const stripeRowAttrs = subthemeColors?.background || actualIndex % 2 === 0 ? {} : stripeAttrs;
                   // A naive `rowBackgroundColor === 'transparent' ? <opaque
                   // fallback> : rowBackgroundColor` substitution (this
                   // code's own first version) missed a real case, found via
@@ -2765,7 +3187,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                   // visible through whatever alpha that top layer leaves --
                   // never through to actual scrolled-under DOM content,
                   // which is the whole point.
-                  const pinnedCellBackgroundColor = `linear-gradient(${rowBackgroundColor}, ${rowBackgroundColor}), var(--ai-bg-surface, #ffffff)`;
+                  const pinnedCellBackgroundColor = `linear-gradient(${rowBackgroundColor}, ${rowBackgroundColor}), ${baseFill}`;
 
                   return (
                     <tr
@@ -2784,6 +3206,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       // own "omit when not applicable" convention elsewhere
                       // in this file.
                       aria-selected={selectable ? isRowSelected : undefined}
+                      {...stripeRowAttrs}
                       onClick={e => {
                         onRowClick?.(record, actualIndex);
                         aiBus.emit('datatable:row_clicked', { id, index: actualIndex });
@@ -2809,8 +3232,8 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                         borderBottom: subthemeColors?.border
                           ? effectiveBorderStyle === 'none'
                             ? 'none'
-                            : `0.0625rem dashed ${subthemeColors.border}`
-                          : '0.0625rem solid var(--ai-border, #f3f4f6)',
+                            : `thin dashed ${subthemeColors.border}`
+                          : 'var(--ai-table-row-border, thin solid var(--ai-color-border))',
                         backgroundColor: rowBackgroundColor,
                         // Selection no longer washes the row's own
                         // background at all (issue #360) -- a custom
@@ -2820,7 +3243,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                         // color coding. The left-indicator + inset-border
                         // treatment (each <td>'s own boxShadow, computed
                         // above) is what conveys selection now.
-                        transition: 'background-color var(--ai-transition-duration-fast, 0.15s) var(--ai-transition-easing, ease)',
+                        transition: 'background-color var(--ai-duration-fast) var(--ai-easing)',
                         // Entrance for the empty->populated transition (see
                         // justLeftEmptyState's own comment) -- ai-fade-in,
                         // not ai-scale-in: the empty state's own div wrapper
@@ -2833,7 +3256,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                         // (border/background distortion) the empty state's
                         // own comment already documents avoiding.
                         animation: justLeftEmptyState
-                          ? 'ai-fade-in var(--ai-transition-duration-normal, 200ms) var(--ai-transition-easing, ease)'
+                          ? 'ai-fade-in var(--ai-duration-normal) var(--ai-easing)'
                           : undefined,
                       }}
                     >
@@ -2853,7 +3276,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                             // above for why the standard text-column padding
                             // renders a plain checkbox noticeably wider than
                             // it needs to be.
-                            padding: `${DENSITY_SELECTION_CELL_PADDING_V_PX[effectiveDensity]}px 0.5rem`,
+                            padding: `${metrics.selectionCellPaddingVPx[effectiveDensity]}px 0.5rem`,
                             // Always the row's first cell when rendered at
                             // all -- carries the left accent bar as well as
                             // the top/bottom frame caps (see this row's own
@@ -2884,19 +3307,19 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                               type="button"
                               role="radio"
                               aria-checked={isRowSelected}
-                              aria-label={`Select row ${actualIndex + 1}`}
+                              aria-label={strings.selectRow(actualIndex + 1)}
                               onClick={() => toggleRowSelected(selectionKey, actualIndex)}
                               className="ai-focus-ring"
-                              data-grid-row={gridRow}
-                              data-grid-col={0}
+                              data-ai-grid-row={gridRow}
+                              data-ai-grid-col={0}
                               tabIndex={isFocusedCell(gridRow, 0) ? 0 : -1}
                               style={{
-                                all: 'unset',
+                                ...CONTROL_RESET,
                                 width: '1.125rem',
                                 height: '1.125rem',
-                                borderRadius: '50%',
-                                border: `0.0625rem solid ${isRowSelected ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)'}`,
-                                background: 'var(--ai-bg-surface, #ffffff)',
+                                ...cornerRadius('50%'),
+                                border: `thin solid ${isRowSelected ? 'var(--ai-color-primary)' : 'var(--ai-color-border)'}`,
+                                background: 'var(--ai-color-surface)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2907,7 +3330,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                               {isRowSelected && (
                                 <span
                                   aria-hidden="true"
-                                  style={{ width: '0.5rem', height: '0.5rem', borderRadius: '50%', background: 'var(--ai-color-primary, #3b82f6)' }}
+                                  style={{ width: '0.5rem', height: '0.5rem', ...cornerRadius('50%'), background: 'var(--ai-color-primary)' }}
                                 />
                               )}
                             </button>
@@ -2915,18 +3338,18 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                             <BaseCheckbox.Root
                               checked={isRowSelected}
                               onCheckedChange={() => toggleRowSelected(selectionKey, actualIndex)}
-                              aria-label={`Select row ${actualIndex + 1}`}
+                              aria-label={strings.selectRow(actualIndex + 1)}
                               className="ai-focus-ring"
-                              data-grid-row={gridRow}
-                              data-grid-col={0}
+                              data-ai-grid-row={gridRow}
+                              data-ai-grid-col={0}
                               tabIndex={isFocusedCell(gridRow, 0) ? 0 : -1}
                               style={{
-                                all: 'unset',
+                                ...CONTROL_RESET,
                                 width: '1.125rem',
                                 height: '1.125rem',
-                                borderRadius: 'var(--ai-radius-sm, 0.25rem)',
-                                border: `0.0625rem solid ${isRowSelected ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)'}`,
-                                background: isRowSelected ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-bg-surface, #ffffff)',
+                                ...cornerRadius('var(--ai-radius-sm)'),
+                                border: `thin solid ${isRowSelected ? 'var(--ai-color-primary)' : 'var(--ai-color-border)'}`,
+                                background: isRowSelected ? 'var(--ai-color-primary)' : 'var(--ai-color-surface)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2935,7 +3358,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                               }}
                             >
                               <BaseCheckbox.Indicator
-                                style={{ color: 'var(--ai-color-primary-text, #ffffff)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex' }}
+                                style={{ color: 'var(--ai-color-on-primary)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex' }}
                               >
                                 ✓
                               </BaseCheckbox.Indicator>
@@ -2958,17 +3381,17 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                             // still reachable, just via native Tab order
                             // rather than being folded into the grid's
                             // single-composite-widget model.
-                            data-grid-row={gridRow}
-                            data-grid-col={gridCol}
+                            data-ai-grid-row={gridRow}
+                            data-ai-grid-col={gridCol}
                             tabIndex={isFocusedCell(gridRow, gridCol) ? 0 : -1}
                             className="ai-focus-ring"
                             style={{
-                              padding: 'var(--ai-table-cell-padding, var(--ai-padding-sm, 0.5rem 1rem))',
-                              color: subthemeColors?.color ?? 'var(--ai-text-primary, #111827)',
+                              padding: 'var(--ai-table-cell-padding)',
+                              color: subthemeColors?.color ?? 'var(--ai-color-text)',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
-                              borderRight: 'var(--ai-table-border, none)',
+                              borderRight: 'var(--ai-table-column-border, none)',
                               // Only the true first cell of the row (this
                               // column when there's no selection <td>
                               // rendered before it) carries the left accent
@@ -3000,13 +3423,13 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                       })}
                       {hasRowCommands && (
                         <td
-                          data-grid-row={gridRow}
-                          data-grid-col={colOffset + visibleColumns.length}
+                          data-ai-grid-row={gridRow}
+                          data-ai-grid-col={colOffset + visibleColumns.length}
                           tabIndex={isFocusedCell(gridRow, colOffset + visibleColumns.length) ? 0 : -1}
                           className="ai-focus-ring"
                           onClick={e => e.stopPropagation()}
                           style={{
-                            padding: 'var(--ai-table-cell-padding, var(--ai-padding-sm, 0.5rem 1rem))',
+                            padding: 'var(--ai-table-cell-padding)',
                             // Always the last cell, never the first -- only
                             // the top/bottom frame caps apply here.
                             boxShadow: combineShadow(otherCellsSelectionShadow, editingShadow),
@@ -3075,31 +3498,15 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                                   // with no background at rest.
                                   //
                                   // Explicit resets below (border/background/
-                                  // padding/font), NOT `all: 'unset'` --
-                                  // real, Gemini-caught defect on this PR's
-                                  // first pass, confirmed directly: `all:
-                                  // 'unset'` is itself an INLINE declaration,
-                                  // which (per the CSS cascade's origin/
-                                  // importance rules, not a specificity
-                                  // contest) beats any stylesheet rule that
-                                  // ISN'T `!important`. `.ai-btn:hover`'s
-                                  // background and `.ai-focus-ring`'s
-                                  // outline ARE `!important` (confirmed
-                                  // still working, directly, in a real
-                                  // browser), but `.ai-btn:active`'s own
-                                  // press-down `transform` deliberately
-                                  // isn't -- so the inline `all: 'unset'`
-                                  // silently reset `transform` to `none` and
-                                  // no press feedback ever showed. Matching
-                                  // Carousel's/Select's own established
-                                  // pattern (explicit per-property resets,
-                                  // never `all: 'unset'`) leaves `transform`
-                                  // untouched inline, so `.ai-btn:active`'s
-                                  // class rule is free to apply normally.
+                                  // padding/font), NOT `all: 'unset'`: an
+                                  // inline declaration beats a sheet rule, so
+                                  // that reset `transform` too and no press
+                                  // feedback ever showed. These leave
+                                  // `transform` to `.ai-btn:active`.
                                   className="ai-btn ai-focus-ring"
                                   style={{
                                     border: 'none',
-                                    background: 'transparent',
+                                    background: paintBg('transparent'),
                                     padding: 0,
                                     font: 'inherit',
                                     display: 'flex',
@@ -3107,7 +3514,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                                     justifyContent: 'center',
                                     width: `${rowCommandButtonSizePx}px`,
                                     height: `${rowCommandButtonSizePx}px`,
-                                    borderRadius: 'var(--ai-radius-sm, 0.25rem)',
+                                    ...cornerRadius('var(--ai-radius-sm)'),
                                     // isDisabled -- direct visual feedback
                                     // ("when a row is in edit, do not hide
                                     // the edit command, just disable it to
@@ -3118,7 +3525,7 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
                                     // file, not a one-off convention.
                                     cursor: isCmdDisabled ? 'not-allowed' : 'pointer',
                                     opacity: isCmdDisabled ? 0.5 : 1,
-                                    color: 'var(--ai-text-secondary, #6b7280)',
+                                    color: 'var(--ai-color-text-muted)',
                                     fontSize: '0.875rem',
                                   }}
                                 >
@@ -3143,6 +3550,37 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
             )}
           </tbody>
         </table>
+        {/* Data source failure (issue #905). Inside the scroll region, after
+            the table and pinned to its bottom edge, rather than above the
+            body: a banner above would shrink the body's measured height,
+            which feeds the auto page size and would re-request the rows it
+            is reporting a failure for. The previous rows stay visible
+            above it. */}
+        {loadStatus === 'error' && (
+          <div
+            role="alert"
+            style={{
+              position: 'sticky',
+              bottom: 0,
+              left: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              boxSizing: 'border-box',
+              width: '100%',
+              padding: '0.5rem 1rem',
+              fontSize: '0.875rem',
+              background: resolveSubtheme('error').background,
+              color: resolveSubtheme('error').color,
+              borderTop: `thin solid ${resolveSubtheme('error').border}`,
+            }}
+          >
+            <span style={{ flex: '1 1 auto' }}>{strings.loadError}</span>
+            <Button type="button" size="sm" variant="outline" onClick={retryLoad}>
+              {strings.retryLoad}
+            </Button>
+          </div>
+        )}
       </div>
 
       {editable && (
@@ -3164,27 +3602,41 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
           since there's no page concept to show controls for; the table
           above is already virtualizing across the full dataset in that
           mode. */}
-      {pagination && (
+      {paged && (
       <div
+        {...tonedAttrs}
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: 'var(--ai-padding-md, 0.625rem 1rem)',
-          borderTop: '0.0625rem solid var(--ai-border, #e5e7eb)',
-          background: 'var(--ai-bg-container, #f9fafb)',
+          padding: 'var(--ai-padding-md)',
+          borderTop: 'thin solid var(--ai-color-border)',
+          background: tonedFill,
           fontSize: '0.875rem',
           flex: '0 0 auto',
           width: '100%',
           boxSizing: 'border-box',
         }}
       >
-        <div role="status" aria-live="polite" aria-atomic="true" style={{ color: 'var(--ai-text-secondary, #6b7280)' }}>
-          {strings.showingEntries(
-            totalItems > 0 ? (validCurrentPage - 1) * effectivePageSize + 1 : 0,
-            Math.min(validCurrentPage * effectivePageSize, sortedData.length),
-            sortedData.length
-          )}
+        <div role="status" aria-live="polite" aria-atomic="true" style={{ color: 'var(--ai-color-text-muted)' }}>
+          {/* No total exists before a data source's first answer, so say
+              so instead of "0 of 0". */}
+          {loadedTotalCount === null && isLoading
+            ? strings.loadingRows
+            : strings.showingEntries(
+                // Describes the rows on screen (the query that produced
+                // them), not the requested page, which may still be loading.
+                totalItems > 0 ? rowsStart + 1 : 0,
+                rowsStart + totalItems,
+                totalCount
+              )}
+          {/* Re-sorting reorders the rows and only flips aria-sort on a
+              header, which a screen reader doesn't announce by itself. */}
+          <VisuallyHidden>
+            {sortBy[0]
+              ? `. ${strings.sortedBy(columns.find(c => c.key === sortBy[0].key)?.title ?? sortBy[0].key, sortBy[0].direction)}`
+              : ''}
+          </VisuallyHidden>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -3213,13 +3665,13 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
               }}
               className="ai-btn"
               style={{
-                padding: 'var(--ai-padding-xs, 0.25rem 0.5rem)',
-                border: '0.0625rem solid var(--ai-border, #d1d5db)',
-                background: 'var(--ai-bg-surface, #ffffff)',
-                color: 'var(--ai-text-primary, #111827)',
+                padding: 'var(--ai-padding-xs)',
+                border: 'thin solid var(--ai-color-border)',
+                background: paintBg('var(--ai-color-surface)'),
+                color: 'var(--ai-color-text)',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
-                ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+                ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
               }}
             >
               <option value="auto">{strings.perPageAutoOption}</option>
@@ -3258,12 +3710,12 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
 
             <span
               style={{
-                padding: 'var(--ai-padding-xs, 0.25rem 0.5rem)',
-                border: '0.0625rem solid var(--ai-border, #d1d5db)',
-                background: 'var(--ai-bg-surface, #ffffff)',
+                padding: 'var(--ai-padding-xs)',
+                border: 'thin solid var(--ai-color-border)',
+                background: 'var(--ai-color-surface)',
                 fontSize: '0.75rem',
                 fontWeight: 'var(--ai-font-weight-semibold, 600)',
-                color: 'var(--ai-text-primary, #111827)',
+                color: 'var(--ai-color-text)',
               }}
             >
               {validCurrentPage} / {totalPages}
@@ -3292,6 +3744,8 @@ export function DataTable<T extends Record<string, any> = Record<string, any>>({
         </div>
       </div>
       )}
+      </>)}
+      </InstanceOverrideScope>
     </div>
   );
 }

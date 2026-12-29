@@ -1,79 +1,79 @@
 import { type ThemeSlice } from '../../theme/slice';
+import { defineGroupedSlice, type SliceState, type SlicePatch } from '../../theme/groupedSlice';
+import { css } from '../../theme/cssKinds';
+import { type Size3 } from '../../theme/scale';
+import { scaleGroup } from '../../theme/groups/scaleGroup';
+import { choiceGroup } from '../../theme/groups/choiceGroup';
 
 declare module '../../theme/sliceStateMap' {
   interface ToolcribSliceStateMap {
     carousel: Partial<CarouselSliceState>;
   }
+  interface ToolcribSlicePatchMap {
+    carousel: CarouselSlicePatch;
+  }
 }
 
 /** @barrelExport */
-export type CarouselArrowSize = 'sm' | 'md' | 'lg';
-export type CarouselDotSize = 'sm' | 'md' | 'lg';
+export type CarouselArrowSize = Size3;
+export type CarouselDotSize = Size3;
 export type CarouselDotSubtheme = 'primary' | 'secondary' | 'success' | 'info';
 
-export interface CarouselSliceState {
-  arrowSize: CarouselArrowSize;
-  dotSize: CarouselDotSize;
-  dotActiveSubtheme: CarouselDotSubtheme;
-  slideGap: 'sm' | 'md' | 'lg';
-}
+/** The arrow size: a control-domain step, so `densityShift` never moves it. */
+const arrow = /* @__PURE__ */ scaleGroup({
+  sites: { '--ai-carousel-arrow-size': { domain: 'control', factors: [1.375] } },
+  none: false,
+  ladder: 'size3',
+  defaultStep: 'md',
+});
 
-export interface CarouselCSSVariables extends Record<string, string> {
-  '--ai-carousel-arrow-size': string;
-  '--ai-carousel-dot-size': string;
-  '--ai-carousel-dot-active-color': string;
-  '--ai-carousel-slide-gap': string;
-}
+/** The dot size: a control-domain step. */
+const dot = /* @__PURE__ */ scaleGroup({
+  sites: { '--ai-carousel-dot-size': { domain: 'control', factors: [0.25] } },
+  none: false,
+  ladder: 'size3',
+  defaultStep: 'md',
+});
 
-export const defaultCarouselState: CarouselSliceState = {
-  arrowSize: 'md',
-  dotSize: 'md',
-  dotActiveSubtheme: 'primary',
-  slideGap: 'md',
-};
+/** The gap between slides: a control-domain step. */
+const gap = /* @__PURE__ */ scaleGroup({
+  sites: { '--ai-carousel-slide-gap': { domain: 'control', factors: [0.5] } },
+  none: false,
+  ladder: 'size3',
+  defaultStep: 'md',
+});
 
-const arrowSizeMap: Record<CarouselArrowSize, string> = {
-  sm: '2rem',
-  md: '2.75rem',
-  lg: '3.5rem',
-};
+/** The active dot's colour: one of four palette subthemes (a choice, so no shift). */
+const dotActive = /* @__PURE__ */ choiceGroup({
+  field: 'subtheme',
+  vars: { '--ai-carousel-dot-active-color': 'color' },
+  options: ['primary', 'secondary', 'success', 'info'],
+  defaultOption: 'primary',
+  emit: (subtheme) => ({ '--ai-carousel-dot-active-color': css.color(`var(--ai-color-${subtheme})`) }),
+});
 
-const dotSizeMap: Record<CarouselDotSize, string> = {
-  sm: '0.375rem',
-  md: '0.5rem',
-  lg: '0.75rem',
-};
-
-const slideGapMap: Record<'sm' | 'md' | 'lg', string> = {
-  sm: '0.5rem',
-  md: '1rem',
-  lg: '1.5rem',
-};
-
-export function getCarouselVariables(state: CarouselSliceState = defaultCarouselState): CarouselCSSVariables {
-  let dotActiveColor = 'var(--ai-color-primary, #3b82f6)';
-  if (state.dotActiveSubtheme === 'secondary') dotActiveColor = 'var(--ai-color-secondary, #64748b)';
-  if (state.dotActiveSubtheme === 'success') dotActiveColor = 'var(--ai-subtheme-success, #10b981)';
-  if (state.dotActiveSubtheme === 'info') dotActiveColor = 'var(--ai-subtheme-info, #0284c7)';
-
-  return {
-    '--ai-carousel-arrow-size': arrowSizeMap[state.arrowSize] || arrowSizeMap.md,
-    '--ai-carousel-dot-size': dotSizeMap[state.dotSize] || dotSizeMap.md,
-    '--ai-carousel-dot-active-color': dotActiveColor,
-    '--ai-carousel-slide-gap': slideGapMap[state.slideGap] || slideGapMap.md,
-  };
-}
-
-export const CarouselThemeSlice: ThemeSlice<CarouselSliceState, CarouselCSSVariables> = {
+export const carouselGrouped = /* @__PURE__ */ defineGroupedSlice({
   id: 'carousel',
   name: '🎠 Carousel Arrows, Dots & Slide Gap',
   category: 'Data Display',
-  defaultState: defaultCarouselState,
-  getCSSVariables: getCarouselVariables,
-  fieldVars: {
-    arrowSize: ['--ai-carousel-arrow-size'],
-    dotSize: ['--ai-carousel-dot-size'],
-    dotActiveSubtheme: ['--ai-carousel-dot-active-color'],
-    slideGap: ['--ai-carousel-slide-gap'],
-  },
-};
+  groups: { arrow, dot, gap, dotActive },
+});
+
+export type CarouselSliceGroups = typeof carouselGrouped.groups;
+/** The carousel slice state: `{ arrow; dot; gap; dotActive }`. */
+export type CarouselSliceState = SliceState<CarouselSliceGroups>;
+/** A carousel override: any subset of the groups; a group replaces the theme's whole. */
+export type CarouselSlicePatch = SlicePatch<CarouselSliceGroups>;
+
+export const defaultCarouselState: CarouselSliceState = /* @__PURE__ */ (() => carouselGrouped.defaultState)();
+
+export function getCarouselVariables(state: CarouselSliceState = defaultCarouselState): Record<string, string> {
+  return carouselGrouped.theme.getCSSVariables(state);
+}
+
+// An object literal (with literal id and name) because the docs generator reads slice id/name statically.
+export const CarouselThemeSlice: ThemeSlice<CarouselSliceState, Record<string, string>, CarouselSlicePatch> = /* @__PURE__ */ (() => ({
+  ...carouselGrouped.theme,
+  id: 'carousel',
+  name: '🎠 Carousel Arrows, Dots & Slide Gap',
+}))();

@@ -27,6 +27,15 @@ export interface UsePaginationResult {
 }
 
 /**
+ * Normalize any requested page to an integer in `[1, totalPages]`: floored
+ * first, then clamped. NaN maps to the lower bound, 1; Infinity clamps.
+ */
+function clampPage(page: number, totalPages: number): number {
+  if (Number.isNaN(page)) return 1;
+  return Math.max(1, Math.min(Math.floor(page), totalPages));
+}
+
+/**
  * Page-index math shared by `<DataTable>` (its internal pagination footer)
  * and `<Pagination>` — extracted from `<DataTable>`'s own implementation so
  * there is exactly one page-clamping/controlled-state implementation in the
@@ -42,14 +51,16 @@ export function usePagination({
   defaultPage,
   onPageChange,
 }: UsePaginationOptions): UsePaginationResult {
-  const [internalPage, setInternalPage] = useState(defaultPage ?? 1);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  // The initial request is clamped once, at mount: a defaultPage beyond the
+  // mount-time page count is forgotten, not kept as a latent target that
+  // would revive when totalItems later grows (LAWS.md C07, #1129).
+  const [internalPage, setInternalPage] = useState(() => clampPage(defaultPage ?? 1, totalPages));
   const isPageControlled = controlledPage !== undefined;
   const rawCurrentPage = isPageControlled ? (controlledPage as number) : internalPage;
-
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   // Derived, render-only clamp -- doesn't by itself write back into
   // `internalPage`. See the effect below for why that's still needed.
-  const currentPage = Math.min(rawCurrentPage, totalPages);
+  const currentPage = clampPage(rawCurrentPage, totalPages);
 
   // If `totalItems` shrinks (a search/filter narrows the dataset) then
   // grows back, the clamp above keeps rendering correctly the whole time,
@@ -68,11 +79,11 @@ export function usePagination({
   const [prevTotalPages, setPrevTotalPages] = useState(totalPages);
   if (!isPageControlled && totalPages !== prevTotalPages) {
     setPrevTotalPages(totalPages);
-    setInternalPage(p => Math.min(p, totalPages));
+    setInternalPage(p => clampPage(p, totalPages));
   }
 
   const goToPage = (page: number) => {
-    const clamped = Math.max(1, Math.min(page, totalPages));
+    const clamped = clampPage(page, totalPages);
     if (!isPageControlled) setInternalPage(clamped);
     onPageChange?.(clamped);
   };

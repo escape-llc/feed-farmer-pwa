@@ -3,14 +3,17 @@
 import React, { type ReactNode, useEffect, useState } from 'react';
 import { Autocomplete, Header, Input, Menu, MenuItem, MenuSection, TextField, useFilter } from 'react-aria-components';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { useLocaleStrings } from '../Locale/LocaleContext';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { useTargetDocument } from '../../theme/targetDocumentContext';
 import { type SubthemeName } from '../../theme/subtheme';
 import { Modal } from '../Overlay/Modal';
 import { Kbd } from '../Kbd/Kbd';
-import { CommandPaletteThemeSlice, type CommandPaletteSliceState } from './CommandPaletteSlice';
+import { commandPaletteGrouped, type CommandPaletteSlicePatch } from './CommandPaletteSlice';
 
 /** Data shape for each item in a `<CommandPalette>`. */
 export interface CommandPaletteItemData {
@@ -56,7 +59,7 @@ export type CommandPaletteFilter = (query: string, candidate: CommandPaletteMatc
  * `aiBus.openCommandPalette(id)`. Emits `commandpalette:shown`,
  * `commandpalette:hidden`, and `commandpalette:item_selected`.
  */
-export interface CommandPaletteProps {
+export interface CommandPaletteProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Array of items to render, filtered as the user types (see `filter`). */
@@ -82,7 +85,7 @@ export interface CommandPaletteProps {
   /** Callback fired when the palette opens or closes. */
   onOpenChange?: (open: boolean) => void;
   /** Per-instance overrides for item density and max list height. */
-  overrides?: Partial<CommandPaletteSliceState> & { subtheme?: SubthemeName };
+  overrides?: CommandPaletteSlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
@@ -90,20 +93,25 @@ export interface CommandPaletteProps {
  * @manifestCategory Overlays
  * @manifestAntiPatternAvoid Hand-roll a fuzzy-searchable command launcher with a raw `<input>` and manual filtering, or wire your own global `Cmd/Ctrl+K` listener
  * @manifestAntiPatternInstead Use `<CommandPalette items={...}>` — filtering, grouping, and the global shortcut are wired in automatically once mounted; triggerable from anywhere via `aiBus.openCommandPalette(id)`
+ * @manifestAntiPatternDetect Grep for `metaKey` or `ctrlKey` combined with `"k"`/`key === 'k'` in a keydown listener, and for a search `<input>` filtering a command list; read each match
  */
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   id: propId,
   items,
-  placeholder = 'Type a command or search...',
-  emptyMessage = 'No results found.',
+  placeholder: placeholderProp,
+  emptyMessage: emptyMessageProp,
   isOpen: externalIsOpen,
   onOpenChange,
   overrides,
   filter,
+  ...rest
 }) => {
   const id = useStableId(propId, 'commandpalette');
+  const strings = useLocaleStrings().commandPalette;
+  const placeholder = placeholderProp ?? strings.placeholder;
+  const emptyMessage = emptyMessageProp ?? strings.noResults;
   const targetDocument = useTargetDocument();
-  const { vars: paletteVars } = useSliceOverrides(CommandPaletteThemeSlice, overrides);
+  const { vars: paletteVars, groups: overriddenGroups } = useInstanceScopedOverrides(commandPaletteGrouped, overrides);
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
   const [query, setQuery] = useState('');
@@ -178,11 +186,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         display: 'flex',
         alignItems: 'center',
         gap: '0.5rem',
-        padding: 'var(--ai-commandpalette-item-padding, 0.4375rem 0.75rem)',
+        padding: 'var(--ai-commandpalette-item-padding)',
         fontSize: '0.875rem',
         fontWeight: 'var(--ai-font-weight-medium, 500)',
-        borderRadius: 'var(--ai-radius-sm, 0.25rem)',
-        color: 'var(--ai-text-primary, #111827)',
+        ...cornerRadius('var(--ai-radius-sm)'),
+        color: 'var(--ai-color-text)',
         cursor: 'pointer',
         outline: 'none',
         // The highlighted row (arrow keys move a virtual focus while typing
@@ -198,19 +206,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <Modal
+      {...pickDataAttributes(rest)}
       id={id}
       isOpen={isOpen}
       onOpenChange={handleOpenChange}
       width="37.5rem"
-      aria-label="Command palette"
+      aria-label={strings.label}
       align="top"
     >
       {/* react-aria's Autocomplete (#720, replacing cmdk): typing stays in the input while arrow keys move a
           virtual focus through the menu, and Enter runs the highlighted
           item. The first result is highlighted after every change. */}
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, ...paletteVars }}>
+        <InstanceOverrideScope sliceId={commandPaletteGrouped.id} groups={overriddenGroups}>
         <Autocomplete inputValue={query} onInputChange={setQuery}>
-          <TextField aria-label="Command palette" style={{ padding: 'var(--ai-padding-lg, 0.875rem)', borderBottom: '0.0625rem solid var(--ai-border, #e5e7eb)' }}>
+          <TextField aria-label={strings.label} style={{ padding: 'var(--ai-padding-lg)', borderBottom: 'thin solid var(--ai-color-border)' }}>
             <Input
               autoFocus
               placeholder={placeholder}
@@ -220,7 +230,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 outline: 'none',
                 background: 'transparent',
                 fontSize: '0.9375rem',
-                color: 'var(--ai-text-primary, #111827)',
+                color: 'var(--ai-color-text)',
               }}
             />
           </TextField>
@@ -232,17 +242,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               ScrollArea. */}
           <div
             tabIndex={0}
+            role="group"
+            aria-label={strings.results}
             className="ai-focus-ring"
             style={{
-              maxHeight: 'var(--ai-commandpalette-max-list-height, 21.875rem)',
+              maxHeight: 'var(--ai-commandpalette-max-list-height)',
               overflowY: 'auto',
-              outline: 'none',
             }}
           >
           <Menu
-            aria-label="Commands"
+            aria-label={strings.commands}
             renderEmptyState={() => (
-              <div style={{ padding: 'var(--ai-padding-lg, 1.25rem)', textAlign: 'center', color: 'var(--ai-text-secondary, #6b7280)', fontSize: '0.875rem' }}>
+              <div style={{ padding: 'var(--ai-padding-lg)', textAlign: 'center', color: 'var(--ai-color-text-muted)', fontSize: '0.875rem' }}>
                 {emptyMessage}
               </div>
             )}
@@ -250,7 +261,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               display: 'flex',
               flexDirection: 'column',
               gap: '0.125rem',
-              padding: 'var(--ai-padding-sm, 0.375rem)',
+              padding: 'var(--ai-padding-sm)',
               outline: 'none',
             }}
           >
@@ -264,7 +275,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       padding: '0.5rem 0.75rem 0.25rem',
                       fontSize: '0.75rem',
                       fontWeight: 'var(--ai-font-weight-semibold, 600)',
-                      color: 'var(--ai-text-secondary, #6b7280)',
+                      color: 'var(--ai-color-text-muted)',
                     }}
                   >
                     {group}
@@ -276,6 +287,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </Menu>
           </div>
         </Autocomplete>
+        </InstanceOverrideScope>
       </div>
     </Modal>
   );

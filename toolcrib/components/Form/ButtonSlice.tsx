@@ -1,57 +1,66 @@
 import { type ThemeSlice } from '../../theme/slice';
+import { defineGroupedSlice, type SliceState, type SlicePatch } from '../../theme/groupedSlice';
+import { css } from '../../theme/cssKinds';
+import { type Size5, type SizeNone } from '../../theme/scale';
+import { choiceGroup } from '../../theme/groups/choiceGroup';
+import { spacingGroup } from '../../theme/groups/spacingGroup';
 
 declare module '../../theme/sliceStateMap' {
   interface ToolcribSliceStateMap {
     button: Partial<ButtonSliceState>;
   }
+  interface ToolcribSlicePatchMap {
+    button: ButtonSlicePatch;
+  }
 }
 
 /** @barrelExport */
 export type ButtonFontWeight = 'normal' | 'semibold' | 'bold';
-export type ButtonIconGap = 'compact' | 'normal' | 'spacious';
+export type ButtonIconGap = Size5 | SizeNone;
 
-export interface ButtonSliceState {
-  fontWeight: ButtonFontWeight;
-  iconGap: ButtonIconGap;
-}
-
-export interface ButtonCSSVariables extends Record<string, string> {
-  '--ai-button-font-weight': string;
-  '--ai-button-icon-gap': string;
-}
-
-export const defaultButtonState: ButtonSliceState = {
-  fontWeight: 'semibold',
-  iconGap: 'normal',
-};
-
-const fontWeightMap: Record<ButtonFontWeight, string> = {
+const WEIGHT_VALUE: Record<ButtonFontWeight, string> = {
   normal: '500',
   semibold: '600',
   bold: '700',
 };
 
-const iconGapMap: Record<ButtonIconGap, string> = {
-  compact: '0.25rem',
-  normal: '0.5rem',
-  spacious: '0.75rem',
-};
+const weight = /* @__PURE__ */ choiceGroup({
+  field: 'weight',
+  vars: { '--ai-button-font-weight': 'other' },
+  options: ['normal', 'semibold', 'bold'],
+  defaultOption: 'semibold',
+  emit: (w) => ({ '--ai-button-font-weight': css.other(WEIGHT_VALUE[w]) }),
+});
 
-export function getButtonVariables(state: ButtonSliceState = defaultButtonState): ButtonCSSVariables {
-  return {
-    '--ai-button-font-weight': fontWeightMap[state.fontWeight] || fontWeightMap.semibold,
-    '--ai-button-icon-gap': iconGapMap[state.iconGap] || iconGapMap.normal,
-  };
-}
+/** The gap between a button's icon and its text: one step of the spacing scale, or `none`, so it moves with `densityShift`. */
+const iconGap = /* @__PURE__ */ spacingGroup({
+  sites: { '--ai-button-icon-gap': [1] },
+  none: true,
+  defaultStep: 'md',
+});
 
-export const ButtonThemeSlice: ThemeSlice<ButtonSliceState, ButtonCSSVariables> = {
+export const buttonGrouped = /* @__PURE__ */ defineGroupedSlice({
   id: 'button',
   name: '🔘 Button Weight & Icon Spacing',
   category: 'Form Controls',
-  defaultState: defaultButtonState,
-  getCSSVariables: getButtonVariables,
-  fieldVars: {
-    fontWeight: ['--ai-button-font-weight'],
-    iconGap: ['--ai-button-icon-gap'],
-  },
-};
+  groups: { weight, iconGap },
+});
+
+export type ButtonSliceGroups = typeof buttonGrouped.groups;
+/** The button slice state: `{ weight; iconGap }`. */
+export type ButtonSliceState = SliceState<ButtonSliceGroups>;
+/** A button override: any subset of the groups; a group replaces the theme's whole. */
+export type ButtonSlicePatch = SlicePatch<ButtonSliceGroups>;
+
+export const defaultButtonState: ButtonSliceState = /* @__PURE__ */ (() => buttonGrouped.defaultState)();
+
+export function getButtonVariables(state: ButtonSliceState = defaultButtonState): Record<string, string> {
+  return buttonGrouped.theme.getCSSVariables(state);
+}
+
+// An object literal (with literal id and name) because the docs generator reads slice id/name statically.
+export const ButtonThemeSlice: ThemeSlice<ButtonSliceState, Record<string, string>, ButtonSlicePatch> = /* @__PURE__ */ (() => ({
+  ...buttonGrouped.theme,
+  id: 'button',
+  name: '🔘 Button Weight & Icon Spacing',
+}))();

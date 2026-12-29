@@ -8,15 +8,16 @@ import { curveMonotoneX } from '@visx/curve';
 import { AxisBottom, AxisLeft } from '@visx/axis';
 import { useTooltip } from '@visx/tooltip';
 import { localPoint } from '@visx/event';
-import { getSparseVariables } from '../../theme/slice';
-import { ChartThemeSlice, type ChartSliceState } from './ChartSlice';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { chartGrouped, type ChartSlicePatch } from './ChartSlice';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { ChartLegend } from './ChartLegend';
 import { ChartTooltip, type ChartTooltipRow } from './ChartTooltip';
 import { ChartEmptyState } from './ChartEmptyState';
 import { getSeriesColor } from './chartColors';
 import { type ChartSeries } from './ChartTypes';
 
-export interface LineChartProps {
+export interface LineChartProps extends DataAttributes {
   /** X-axis category labels, one per data position. */
   categories: string[];
   /** One or more series, each with one value per `categories` entry. A single series renders one line and no legend. */
@@ -32,7 +33,7 @@ export interface LineChartProps {
   /** `'bottom'` (default) wraps the legend below the chart; `'side'` places it beside the chart, stacked vertically. */
   legendPosition?: 'bottom' | 'side';
   /** Per-instance override for the chart's gridline visibility. */
-  overrides?: Partial<ChartSliceState>;
+  overrides?: ChartSlicePatch;
 }
 
 const MARGIN = { top: 16, right: 16, bottom: 32, left: 44 };
@@ -54,10 +55,11 @@ export const LineChart: React.FC<LineChartProps> = ({
   variant = 'line',
   legendPosition = 'bottom',
   overrides,
+  ...rest
 }) => {
   const isArea = variant === 'area';
   const isSide = legendPosition === 'side';
-  const chartVars = getSparseVariables(ChartThemeSlice, overrides ?? {});
+  const { vars: chartVars } = useInstanceScopedOverrides(chartGrouped, overrides);
   const { tooltipData, tooltipLeft, tooltipOpen, showTooltip, hideTooltip } = useTooltip<HoverState>();
 
   const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
@@ -139,12 +141,12 @@ export const LineChart: React.FC<LineChartProps> = ({
 
   return (
     <div style={{ position: 'relative', display: isSide ? 'inline-flex' : 'block', alignItems: isSide ? 'center' : undefined, gap: isSide ? '1.25rem' : undefined, ...chartVars }}>
-      <svg width={width} height={height} role="graphics-document" aria-roledescription="line chart" aria-label={title}>
+      <svg {...pickDataAttributes(rest)} width={width} height={height} role="graphics-document" aria-roledescription="line chart" aria-label={title}>
         <title>{title}</title>
         <Group left={MARGIN.left} top={MARGIN.top}>
-          <g aria-hidden="true" style={{ opacity: 'var(--ai-chart-grid-opacity, 1)' } as React.CSSProperties}>
+          <g aria-hidden="true" style={{ opacity: 'var(--ai-chart-grid-opacity)' } as React.CSSProperties}>
             {yScale.ticks(5).map((tick, i) => (
-              <line key={i} x1={0} x2={innerWidth} y1={yScale(tick)} y2={yScale(tick)} stroke="var(--ai-border)" strokeWidth={1} />
+              <line key={i} x1={0} x2={innerWidth} y1={yScale(tick)} y2={yScale(tick)} stroke="var(--ai-color-border)" strokeWidth={1} />
             ))}
           </g>
           {hoveredIndex !== undefined && (
@@ -154,7 +156,7 @@ export const LineChart: React.FC<LineChartProps> = ({
               x2={xScale(categories[hoveredIndex])}
               y1={0}
               y2={innerHeight}
-              stroke="var(--ai-text-secondary)"
+              stroke="var(--ai-color-text-muted)"
               strokeWidth={1}
             />
           )}
@@ -201,7 +203,7 @@ export const LineChart: React.FC<LineChartProps> = ({
                     cy={topY(hoveredIndex)}
                     r={4}
                     fill={color}
-                    stroke="var(--ai-bg-surface)"
+                    stroke="var(--ai-color-surface)"
                     strokeWidth={2}
                   />
                 )}
@@ -226,16 +228,16 @@ export const LineChart: React.FC<LineChartProps> = ({
           <AxisBottom
             top={innerHeight}
             scale={xScale}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'middle' })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'middle' })}
           />
           <AxisLeft
             scale={yScale}
             numTicks={5}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
           />
         </Group>
       </svg>

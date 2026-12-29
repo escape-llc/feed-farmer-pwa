@@ -3,10 +3,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { aiBus } from '../../eventBus/eventBus';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { CONTROL_RESET, cornerRadius, paintBg } from '../../theme/ruleReads';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { type SubthemeName } from '../../theme/subtheme';
-import { ViewerThemeSlice, type ViewerSliceState } from './ViewerSlice';
+import { viewerGrouped, type ViewerSlicePatch } from './ViewerSlice';
 import { useLocaleStrings } from '../Locale/LocaleContext';
+import { VisuallyHidden } from '../Layout/VisuallyHidden';
+import { useSurfaceContainer, frameStyle } from '../../theme/SurfaceContext';
 
 /** Data shape for each media item in a `<ViewerContent>`/`<Viewer>`. */
 export interface ViewerItem {
@@ -28,7 +32,7 @@ export interface ViewerItem {
  * identically whether embedded inline, inside `<Modal>` (see `<Viewer>`),
  * `<Drawer>`, `<Popup>`, or anything else.
  */
-export interface ViewerContentProps {
+export interface ViewerContentProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Array of media items to display. */
@@ -48,7 +52,7 @@ export interface ViewerContentProps {
    */
   onClose?: () => void;
   /** Per-instance overrides for nav button size and caption placement. */
-  overrides?: Partial<ViewerSliceState> & { subtheme?: SubthemeName };
+  overrides?: ViewerSlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
@@ -56,6 +60,7 @@ export interface ViewerContentProps {
  * @manifestCategory Overlays
  * @manifestAntiPatternAvoid Weld a media viewer's zoom/pan/nav content directly to one specific overlay component
  * @manifestAntiPatternInstead Use `<ViewerContent>` on its own — zero overlay chrome of its own, host it inside `<Modal>` (`<Viewer>`), `<Drawer>`, `<Popup>`, or directly inline
+ * @manifestAntiPatternDetect Grep for zoom/pan state (`scale`, `translate`) defined inside a single overlay component rather than a separate content part; read each match
  */
 export const ViewerContent: React.FC<ViewerContentProps> = ({
   id: propId,
@@ -65,11 +70,15 @@ export const ViewerContent: React.FC<ViewerContentProps> = ({
   onIndexChange,
   onClose,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'viewer');
   const strings = useLocaleStrings().viewer;
-  const { vars } = useSliceOverrides(ViewerThemeSlice, overrides);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(viewerGrouped, overrides);
+  // The viewer is one frame, so its content sits one level deeper (the frame draws no line in border mode).
+  const surface = useSurfaceContainer({ drawsBorder: false });
   const containerRef = useRef<HTMLDivElement>(null);
+  const scrollLayerRef = useRef<HTMLDivElement>(null);
 
   const [internalIndex, setInternalIndex] = useState(defaultActiveIndex);
   const isControlled = controlledIndex !== undefined;
@@ -97,32 +106,48 @@ export const ViewerContent: React.FC<ViewerContentProps> = ({
   const canGoPrev = activeIndex > 0;
   const canGoNext = activeIndex < items.length - 1;
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        goTo(activeIndex - 1);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        goTo(activeIndex + 1);
-      } else if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        setIsZoomed(true);
-      } else if (e.key === '-') {
-        e.preventDefault();
-        setIsZoomed(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex, items.length]);
+  // Scoped to this subtree, not the document: an inline viewer must not
+  // swallow arrow/+/- keys typed anywhere else on the page (#852). Inside
+  // <Viewer>'s Modal, initial focus lands on the close button, which is in
+  // here. Modifier chords (Ctrl/Cmd +/-, the browser's own zoom) pass through.
+  // While zoomed, arrows pan the zoomed image instead (the prev/next buttons
+  // still navigate). Done here, not left to the browser: WebKit doesn't
+  // scroll an ancestor when the focused element is a button.
+  const PAN_STEP = 40;
+  const PAN: Record<string, [number, number]> = {
+    ArrowLeft: [-PAN_STEP, 0], ArrowRight: [PAN_STEP, 0], ArrowUp: [0, -PAN_STEP], ArrowDown: [0, PAN_STEP],
+  };
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isZoomed && PAN[e.key]) {
+      e.preventDefault();
+      const [left, top] = PAN[e.key];
+      scrollLayerRef.current?.scrollBy({ left, top });
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      goTo(activeIndex - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      goTo(activeIndex + 1);
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      setIsZoomed(true);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      setIsZoomed(false);
+    }
+  };
 
   if (!activeItem) return null;
 
   return (
     <div
+      {...pickDataAttributes(rest)}
       ref={containerRef}
+      onKeyDown={handleKeyDown}
+      {...surface.attrs}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -139,10 +164,17 @@ export const ViewerContent: React.FC<ViewerContentProps> = ({
         flex: '1 1 0px',
         minHeight: 0,
         position: 'relative',
-        background: 'var(--ai-bg-surface, #ffffff)',
+        background: 'var(--ai-color-surface)',
+        ...frameStyle(surface),
         ...vars,
       }}
     >
+      {surface.wrap(<>
+      {/* Arrow keys and the nav buttons swap the item with no focus move, so
+          this is the only signal a screen-reader user gets that it changed. */}
+      <div aria-live="polite" aria-atomic="true">
+        <VisuallyHidden>{strings.itemPosition(activeIndex + 1, items.length, activeItem.alt)}</VisuallyHidden>
+      </div>
       {onClose && (
         <button
           type="button"
@@ -159,12 +191,12 @@ export const ViewerContent: React.FC<ViewerContentProps> = ({
             justifyContent: 'center',
             width: '2rem',
             height: '2rem',
-            borderRadius: 'var(--ai-radius-md, 0.375rem)',
-            background: 'var(--ai-bg-container, #f9fafb)',
-            border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-            color: 'var(--ai-text-primary, #111827)',
+            ...cornerRadius('var(--ai-radius-md)'),
+            background: paintBg('var(--ai-color-surface-container)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
             cursor: 'pointer',
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-container, #f9fafb)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface-container)',
           }}
         >
           ✕
@@ -175,109 +207,138 @@ export const ViewerContent: React.FC<ViewerContentProps> = ({
         style={{
           flex: 1,
           minHeight: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
           position: 'relative',
-          overflow: isZoomed ? 'auto' : 'hidden',
+          overflow: 'hidden',
         }}
       >
-        {canGoPrev && (
-          <button
+        {/* Prev/Next stay mounted at the ends and use aria-disabled, not
+            `disabled`: an unmounted or natively disabled button drops
+            keyboard focus, so arriving at the last item would lose the
+            user's place. goTo() already ignores out-of-range indexes. */}
+        <button
             type="button"
             onClick={() => goTo(activeIndex - 1)}
             aria-label={strings.previousItem}
+            aria-disabled={!canGoPrev}
             className="ai-btn"
             style={{
+              opacity: canGoPrev ? 1 : 0.4,
+              cursor: canGoPrev ? 'pointer' : 'default',
               position: 'absolute',
               left: '0.75rem',
+              // Vertically centred: fixed height + top/bottom 0 + auto margin
+              // (not a transform, which .ai-btn's :active press uses).
+              top: 0,
+              bottom: 0,
+              margin: 'auto 0',
               zIndex: 1,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 'var(--ai-viewer-nav-button-size, 2.75rem)',
-              height: 'var(--ai-viewer-nav-button-size, 2.75rem)',
-              borderRadius: '50%',
-              background: 'var(--ai-bg-surface, #ffffff)',
-              border: '0.0625rem solid var(--ai-border, #d1d5db)',
-              color: 'var(--ai-text-primary, #111827)',
-              cursor: 'pointer',
-              boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.25rem rgba(0,0,0,0.15))',
-              ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+              width: 'var(--ai-viewer-nav-button-size)',
+              height: 'var(--ai-viewer-nav-button-size)',
+              ...cornerRadius('50%'),
+              background: paintBg('var(--ai-color-surface)'),
+              border: 'thin solid var(--ai-color-border)',
+              color: 'var(--ai-color-text)',
+              boxShadow: 'var(--ai-shadow-sm)',
+              ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
             }}
           >
             ◀
           </button>
-        )}
 
-        <button
-          type="button"
-          onClick={() => setIsZoomed(z => !z)}
-          aria-label={isZoomed ? strings.zoomOut : strings.zoomIn}
-          aria-pressed={isZoomed}
-          className="ai-btn"
+        {/* The scroll layer sits under the nav buttons, so they stay put
+            while a zoomed image scrolls. `margin: auto` centres the image
+            (justify/align `center` would push overflow past the top/left
+            edge, out of scroll reach), and zoomed, nothing clamps the
+            button: before #852 its 100% max size held the image at the
+            stage's height, so zoom did nothing visible. */}
+        <div
+          ref={scrollLayerRef}
           style={{
-            all: 'unset',
-            cursor: isZoomed ? 'zoom-out' : 'zoom-in',
-            maxWidth: '100%',
-            maxHeight: '100%',
+            position: 'absolute',
+            inset: 0,
             display: 'flex',
+            overflow: isZoomed ? 'auto' : 'hidden',
           }}
         >
-          <img
-            src={activeItem.src}
-            alt={activeItem.alt ?? ''}
+          <button
+            type="button"
+            onClick={() => setIsZoomed(z => !z)}
+            aria-label={isZoomed ? strings.zoomOut : strings.zoomIn}
+            aria-pressed={isZoomed}
+            className="ai-btn"
             style={{
+              ...CONTROL_RESET,
+              background: paintBg('transparent'),
+              cursor: isZoomed ? 'zoom-out' : 'zoom-in',
+              margin: 'auto',
               maxWidth: isZoomed ? 'none' : '100%',
               maxHeight: isZoomed ? 'none' : '100%',
-              objectFit: 'contain',
-              userSelect: 'none',
+              flexShrink: 0,
+              display: 'flex',
             }}
-          />
-        </button>
+          >
+            <img
+              src={activeItem.src}
+              alt={activeItem.alt ?? ''}
+              style={{
+                maxWidth: isZoomed ? 'none' : '100%',
+                maxHeight: isZoomed ? 'none' : '100%',
+                objectFit: 'contain',
+                userSelect: 'none',
+              }}
+            />
+          </button>
+        </div>
 
-        {canGoNext && (
-          <button
+        <button
             type="button"
             onClick={() => goTo(activeIndex + 1)}
             aria-label={strings.nextItem}
+            aria-disabled={!canGoNext}
             className="ai-btn"
             style={{
+              opacity: canGoNext ? 1 : 0.4,
+              cursor: canGoNext ? 'pointer' : 'default',
               position: 'absolute',
               right: '0.75rem',
+              top: 0,
+              bottom: 0,
+              margin: 'auto 0',
               zIndex: 1,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 'var(--ai-viewer-nav-button-size, 2.75rem)',
-              height: 'var(--ai-viewer-nav-button-size, 2.75rem)',
-              borderRadius: '50%',
-              background: 'var(--ai-bg-surface, #ffffff)',
-              border: '0.0625rem solid var(--ai-border, #d1d5db)',
-              color: 'var(--ai-text-primary, #111827)',
-              cursor: 'pointer',
-              boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.25rem rgba(0,0,0,0.15))',
-              ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+              width: 'var(--ai-viewer-nav-button-size)',
+              height: 'var(--ai-viewer-nav-button-size)',
+              ...cornerRadius('50%'),
+              background: paintBg('var(--ai-color-surface)'),
+              border: 'thin solid var(--ai-color-border)',
+              color: 'var(--ai-color-text)',
+              boxShadow: 'var(--ai-shadow-sm)',
+              ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
             }}
           >
             ▶
           </button>
-        )}
       </div>
 
       {activeItem.caption && (
         <div
           style={{
-            padding: 'var(--ai-padding-md, 0.75rem 1rem)',
-            background: 'var(--ai-viewer-caption-bg, transparent)',
-            color: 'var(--ai-viewer-caption-color, var(--ai-text-primary, #111827))',
+            padding: 'var(--ai-padding-md)',
+            background: 'var(--ai-viewer-caption-bg)',
+            color: 'var(--ai-viewer-caption-color)',
             fontSize: '0.875rem',
             textAlign: 'center',
           }}
         >
-          {activeItem.caption}
+          <InstanceOverrideScope sliceId={viewerGrouped.id} groups={overriddenGroups}>{activeItem.caption}</InstanceOverrideScope>
         </div>
       )}
+      </>)}
     </div>
   );
 };

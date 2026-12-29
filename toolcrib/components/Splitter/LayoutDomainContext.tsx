@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, type ReactNode } from 'react';
 import { useAIEvent } from '../../eventBus/useAIEvent';
+import { positionDomain } from '../shared/positionDomain';
 
 /** @barrelExport */
 export interface SquaredCornersState {
@@ -17,7 +18,10 @@ export interface LayoutDomainInfo {
   orientation: 'horizontal' | 'vertical';
 }
 
-export const LayoutDomainContext = createContext<LayoutDomainInfo | null>(null);
+export const LayoutDomainContext = /* @__PURE__ */ createContext<LayoutDomainInfo | null>(null);
+
+/** The Splitter layout position as a fold (`set` by a panel, `reset` by an overlay, a Card or a Grid). */
+export const layoutDomain = /* @__PURE__ */ positionDomain<LayoutDomainInfo>();
 
 export interface LayoutDomainProviderProps {
   domainId: string;
@@ -29,6 +33,7 @@ export interface LayoutDomainProviderProps {
 /**
  * LayoutDomainProvider wraps subpanel children in a layout domain,
  * allowing containers like <Splitter> to coordinate with deep child components via the Event Bus.
+ * The domain is a position: it stops at overlay content and inside a `<Card>` (`ResetPositionDomains`).
  */
 export const LayoutDomainProvider: React.FC<LayoutDomainProviderProps> = ({
   domainId,
@@ -36,8 +41,9 @@ export const LayoutDomainProvider: React.FC<LayoutDomainProviderProps> = ({
   orientation,
   children,
 }) => {
+  const outer = useContext(LayoutDomainContext);
   return (
-    <LayoutDomainContext.Provider value={{ domainId, slot, orientation }}>
+    <LayoutDomainContext.Provider value={layoutDomain.act(outer, { kind: 'set', value: { domainId, slot, orientation } })}>
       {children}
     </LayoutDomainContext.Provider>
   );
@@ -55,6 +61,7 @@ export function useLayoutDomain(): LayoutDomainInfo | null {
  * useCornerSquaring Hook
  * Automatically communicates with parent layout containers (e.g. Splitter) via the Event Bus
  * to compute and return squared border-radius CSS overrides when a component is flexing (layout="auto").
+ * Returns none in overlay content or inside a `<Card>`, which are not in the panel's position.
  */
 export function useCornerSquaring(isAuto: boolean = true): {
   squaredCorners: SquaredCornersState;

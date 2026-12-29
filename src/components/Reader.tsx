@@ -1,3 +1,4 @@
+'use client';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Drawer, Button, ToggleGroup, Badge, Tooltip } from '#toolcrib';
 import DOMPurify from 'dompurify';

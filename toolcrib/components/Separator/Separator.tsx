@@ -1,9 +1,12 @@
+'use client';
+
 import React from 'react';
-import { getSparseVariables } from '../../theme/slice';
-import { SeparatorThemeSlice, type SeparatorSliceState } from './SeparatorSlice';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { separatorGrouped, type SeparatorSlicePatch } from './SeparatorSlice';
 
 /** Props for the `<Separator>` visual divider. */
-export interface SeparatorProps {
+export interface SeparatorProps extends DataAttributes {
   /**
    * Layout axis. `'horizontal'` divides stacked content; `'vertical'`
    * divides side-by-side content (needs a sizing/flex ancestor to be
@@ -17,7 +20,7 @@ export interface SeparatorProps {
    */
   decorative?: boolean;
   /** Per-instance override for line thickness. */
-  overrides?: Partial<SeparatorSliceState>;
+  overrides?: SeparatorSlicePatch;
 }
 
 /**
@@ -28,9 +31,10 @@ export const Separator: React.FC<SeparatorProps> = ({
   orientation = 'horizontal',
   decorative = true,
   overrides,
+  ...rest
 }) => {
-  const separatorVars = getSparseVariables(SeparatorThemeSlice, overrides ?? {});
-  const thickness = 'var(--ai-separator-thickness, 0.0625rem)';
+  const { vars: separatorVars } = useInstanceScopedOverrides(separatorGrouped, overrides);
+  const thickness = 'var(--ai-separator-thickness)';
 
   // A plain element, not a library primitive (#702): Base UI's Separator is
   // always role="separator" with no decorative mode, and there's nothing
@@ -39,12 +43,13 @@ export const Separator: React.FC<SeparatorProps> = ({
   // role's implicit horizontal.
   return (
     <div
+      {...pickDataAttributes(rest)}
       role={decorative ? 'none' : 'separator'}
       aria-orientation={!decorative && orientation === 'vertical' ? 'vertical' : undefined}
       style={
         orientation === 'horizontal'
-          ? { width: '100%', height: thickness, background: 'var(--ai-border, #e5e7eb)', border: 'none', flexShrink: 0, ...separatorVars }
-          : { width: thickness, height: '100%', background: 'var(--ai-border, #e5e7eb)', border: 'none', flexShrink: 0, ...separatorVars }
+          ? { width: '100%', height: thickness, background: 'var(--ai-color-border)', border: 'none', flexShrink: 0, ...separatorVars }
+          : { width: thickness, height: '100%', background: 'var(--ai-color-border)', border: 'none', flexShrink: 0, ...separatorVars }
       }
     />
   );

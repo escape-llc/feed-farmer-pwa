@@ -1,3 +1,4 @@
+'use client';
 import useFeedStore from '../store';
 
 /**

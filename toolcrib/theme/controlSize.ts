@@ -5,23 +5,21 @@ export type ControlSize = 'sm' | 'md' | 'lg';
 
 /**
  * The standardized fontSize for a given `size`, owned by the Typography
- * theme engine (`--ai-control-font-size-sm/md/lg`, `src/theme/typography.tsx`
+ * theme engine (`--ai-font-size-control-sm/md/lg`, `src/theme/typography.tsx`
  * — ratios of `masterFontSize`, not an independent value) rather than a
  * hardcoded literal here — moving the Theme Editor's Master Font Size
  * slider rescales every sized control's font together. Every sized
  * interactive control (Button, Input, Select, Combobox, ToggleGroup,
  * DatePicker, TimeField, ...) reads from this one table so instances at the
  * same `size` line up height-wise in a `<UIGroup>` row regardless of which
- * component renders each one. Each entry keeps the literal-rem value the
- * ratio resolves to at the default 16px master size as its own CSS
- * `var(..., fallback)` fallback, so `size` still resolves correctly even
- * outside a mounted `ToolcribProvider`.
+ * component renders each one. Each entry is a bare `var()` with no
+ * fallback literal; the typography variables come from `ThemeProvider`.
  * @barrelExport
  */
 export const CONTROL_FONT_SIZE_VAR: Record<ControlSize, string> = {
-  sm: 'var(--ai-control-font-size-sm, 0.75rem)',
-  md: 'var(--ai-control-font-size-md, 0.875rem)',
-  lg: 'var(--ai-control-font-size-lg, 1rem)',
+  sm: 'var(--ai-font-size-control-sm)',
+  md: 'var(--ai-font-size-control-md)',
+  lg: 'var(--ai-font-size-control-lg)',
 };
 
 /**

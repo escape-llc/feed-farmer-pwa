@@ -7,10 +7,12 @@ import { AxisBottom, AxisLeft } from '@visx/axis';
 import { useTooltip } from '@visx/tooltip';
 import { ChartTooltip } from './ChartTooltip';
 import { ChartEmptyState } from './ChartEmptyState';
+import { useRovingFocus } from './useRovingFocus';
 import { ScaleLegend } from './ScaleLegend';
 import { sequentialColor } from './sequentialColor';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 
-export interface HeatmapProps {
+export interface HeatmapProps extends DataAttributes {
   /** Column labels, x-axis. */
   columns: string[];
   /** Row labels, y-axis. */
@@ -55,8 +57,11 @@ export const Heatmap: React.FC<HeatmapProps> = ({
   height = 280,
   title = 'Heatmap',
   formatValue = (v: number) => String(v),
+  ...rest
 }) => {
   const { tooltipData, tooltipLeft, tooltipTop, tooltipOpen, showTooltip, hideTooltip } = useTooltip<HoverDatum>();
+
+  const { getItemProps } = useRovingFocus(rows.length * columns.length, columns.length);
 
   const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
@@ -89,7 +94,7 @@ export const Heatmap: React.FC<HeatmapProps> = ({
 
   return (
     <div style={{ position: 'relative', width }}>
-      <svg width={width} height={height} role="graphics-document" aria-roledescription="heatmap" aria-label={title}>
+      <svg {...pickDataAttributes(rest)} width={width} height={height} role="graphics-document" aria-roledescription="heatmap" aria-label={title}>
         <title>{title}</title>
         <Group left={MARGIN.left} top={MARGIN.top}>
           {rows.map((row, ri) =>
@@ -100,6 +105,7 @@ export const Heatmap: React.FC<HeatmapProps> = ({
               const cellW = columnScale.bandwidth();
               const cellH = rowScale.bandwidth();
               const isHovered = tooltipOpen && tooltipData?.row === row && tooltipData?.col === col;
+              const roving = getItemProps(ri * columns.length + ci);
               return (
                 <rect
                   key={`${row}-${col}`}
@@ -109,22 +115,27 @@ export const Heatmap: React.FC<HeatmapProps> = ({
                   height={cellH}
                   rx={2}
                   fill={cellColor(value)}
-                  stroke={isHovered ? 'var(--ai-bg-surface)' : 'none'}
+                  stroke={isHovered ? 'var(--ai-color-surface)' : 'none'}
                   style={
                     isHovered
                       ? ({
-                          strokeWidth: 'var(--ai-chart-hover-ring-width, 0.125rem)',
-                          filter: 'brightness(var(--ai-chart-hover-brightness, 1.1))',
+                          strokeWidth: 'var(--ai-chart-hover-ring-width)',
+                          filter: 'brightness(var(--ai-chart-hover-brightness))',
                         } as React.CSSProperties)
                       : undefined
                   }
                   role="graphics-symbol"
                   aria-roledescription="cell"
                   aria-label={`${row}, ${col}: ${formatValue(value)}`}
-                  tabIndex={0}
+                  ref={roving.ref}
+                  tabIndex={roving.tabIndex}
+                  onKeyDown={roving.onKeyDown}
                   onPointerMove={() => handleHover(row, col, value, x + cellW / 2, y + cellH / 2)}
                   onPointerLeave={hideTooltip}
-                  onFocus={() => handleHover(row, col, value, x + cellW / 2, y + cellH / 2)}
+                  onFocus={() => {
+                    roving.onFocus();
+                    handleHover(row, col, value, x + cellW / 2, y + cellH / 2);
+                  }}
                   onBlur={hideTooltip}
                 />
               );
@@ -133,15 +144,15 @@ export const Heatmap: React.FC<HeatmapProps> = ({
           <AxisBottom
             top={innerHeight}
             scale={columnScale}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'middle' })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'middle' })}
           />
           <AxisLeft
             scale={rowScale}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
           />
         </Group>
       </svg>

@@ -2,15 +2,19 @@
 
 import React, { type ReactNode, useState } from 'react';
 import { NavigationMenu as BaseNavigationMenu } from '@base-ui/react/navigation-menu';
-import { getSparseVariables } from '../../theme/slice';
-import { SidebarThemeSlice, type SidebarSliceState } from './SidebarSlice';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { CONTROL_RESET, cornerRadius, paintBg } from '../../theme/ruleReads';
+import { sidebarGrouped, type SidebarSlicePatch } from './SidebarSlice';
 import { useReportSidebarCollapsed } from '../AppShell/AppShell';
+import { useLocaleStrings } from '../Locale/LocaleContext';
+import { VisuallyHidden } from '../Layout/VisuallyHidden';
 
 /** Data shape for each nav item in a `<Sidebar>`. */
 export interface SidebarItemData {
   /** Unique key for this item, and the value reported via `activeId`/`onItemClick`. */
   id: string;
-  /** Label text — hidden (not just visually truncated) while the sidebar is collapsed, so only `icon` remains. */
+  /** Label text — visually hidden while the sidebar is collapsed (only `icon` shows) but kept in the DOM, so it stays the link's accessible name. */
   label: ReactNode;
   /** Icon rendered before the label. Still shown, alone, in collapsed mode — the only thing collapsed mode has room for. */
   icon?: ReactNode;
@@ -21,7 +25,7 @@ export interface SidebarItemData {
 }
 
 /** Props for the `<Sidebar>` nav list, typically placed inside `<AppShell.Sidebar>`. */
-export interface SidebarProps {
+export interface SidebarProps extends DataAttributes {
   /** Nav items to render. */
   items: SidebarItemData[];
   /** Currently active item id — renders with `aria-current="page"`. */
@@ -35,7 +39,7 @@ export interface SidebarProps {
   /** Called whenever collapsed state changes, whether controlled or uncontrolled. */
   onCollapsedChange?: (collapsed: boolean) => void;
   /** Per-instance override for nav item spacing. */
-  overrides?: Partial<SidebarSliceState>;
+  overrides?: SidebarSlicePatch;
   /** Accessible name for the nav landmark. Required for a meaningful accessible name unless `aria-labelledby` is given instead — without either, the nav landmark has none at all. */
   'aria-label'?: string;
   /** Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. */
@@ -54,6 +58,7 @@ const COLLAPSED_WIDTH = '3.5rem';
  * @manifestCategory Containers
  * @manifestAntiPatternAvoid Hand-roll a left/right nav rail with a raw `<nav>`/`<ul>` and manual active-link state
  * @manifestAntiPatternInstead Use `<Sidebar>` (inside `<AppShell.Sidebar>`) — active-item tracking and the correct icon-only collapsed rendering come for free
+ * @manifestAntiPatternDetect Grep for a `<nav>` or `<aside>` containing a `<ul>` of links with an `activeItem` state or `aria-current` set by hand; read each match
  */
 export const Sidebar: React.FC<SidebarProps> = ({
   items,
@@ -65,16 +70,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   overrides,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  ...rest
 }) => {
   // Same controlled/uncontrolled split as every other stateful component in
   // this toolkit -- but collapsed state is local UI state that manages
   // itself by default (mirroring <Collapsible>'s own open state), not
   // something a consumer is expected to lift into app state just to get a
   // working toggle button.
+  const strings = useLocaleStrings().sidebar;
   const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed);
   const isCollapsedControlled = externalCollapsed !== undefined;
   const collapsed = isCollapsedControlled ? externalCollapsed : internalCollapsed;
-  const sidebarVars = getSparseVariables(SidebarThemeSlice, overrides ?? {});
+  const { vars: sidebarVars, groups: overriddenGroups } = useInstanceScopedOverrides(sidebarGrouped, overrides);
   // Resizes an ancestor <AppShell.Sidebar> alongside this rail, if one is
   // present -- see AppShell.tsx's own comment on why the aside doesn't
   // already know to do this on its own.
@@ -88,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <BaseNavigationMenu.Root
+      {...pickDataAttributes(rest)}
       orientation="vertical"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
@@ -97,32 +105,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         height: '100%',
         width: collapsed ? COLLAPSED_WIDTH : '100%',
         flexShrink: 0,
-        // The var, not `width ${var}` -- --ai-transition-normal already
-        // resolves to a complete `transition` shorthand value (e.g. `all
-        // 220ms cubic-bezier(...)`, see animation.tsx's own
-        // getAnimationVariables()), not just a duration+easing pair meant
-        // to be prefixed with a property name. Prepending "width " in
-        // front of that produced an invalid declaration ("width all
-        // 220ms ...") that the browser silently drops -- the collapse
-        // was snapping instantly with no ThemeProvider mounted, not
-        // animating at all, until this was caught (reported directly).
-        transition: 'var(--ai-transition-normal, all 0.2s cubic-bezier(0.4, 0, 0.2, 1))',
+        // Collapsing changes only the width (AppShell's aside animates its
+        // own width and padding in lockstep with the same timing).
+        transitionProperty: 'width',
+        transitionDuration: 'var(--ai-duration-normal)',
+        transitionTimingFunction: 'var(--ai-easing)',
       }}
     >
       <button
         type="button"
         onClick={toggleCollapsed}
-        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        aria-label={collapsed ? strings.expand : strings.collapse}
         aria-expanded={!collapsed}
         className="ai-btn"
         style={{
-          all: 'unset',
+          ...CONTROL_RESET,
           cursor: 'pointer',
           alignSelf: collapsed ? 'center' : 'flex-end',
           padding: '0.375rem',
           marginBottom: '0.5rem',
-          color: 'var(--ai-text-secondary, #6b7280)',
-          borderRadius: 'var(--ai-radius-sm, 0.25rem)',
+          background: paintBg('transparent'),
+          color: 'var(--ai-color-text-muted)',
+          ...cornerRadius('var(--ai-radius-sm)'),
         }}
       >
         {collapsed ? '»' : '«'}
@@ -132,13 +136,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: 'var(--ai-sidebar-item-gap, 0.125rem)',
+          gap: 'var(--ai-sidebar-item-gap)',
           listStyle: 'none',
           margin: 0,
           padding: 0,
           ...sidebarVars,
         }}
       >
+        <InstanceOverrideScope sliceId={sidebarGrouped.id} groups={overriddenGroups}>
         {items.map(item => {
           const isActive = item.id === activeId;
           return (
@@ -163,11 +168,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   gap: '0.625rem',
                   padding: collapsed ? '0.5rem' : '0.5rem 0.75rem',
                   justifyContent: collapsed ? 'center' : 'flex-start',
-                  borderRadius: 'var(--ai-radius-md, 0.375rem)',
+                  ...cornerRadius('var(--ai-radius-md)'),
                   textDecoration: 'none',
                   fontSize: '0.875rem',
                   fontWeight: isActive ? 'var(--ai-font-weight-semibold, 600)' : 'var(--ai-font-weight-normal, 400)',
-                  // `--ai-subtheme-info-text`, not `--ai-color-primary` -- the
+                  // `--ai-color-info-text`, not `--ai-color-primary` -- the
                   // latter is the raw, non-contrast-checked hue (see
                   // colorVariant.ts's own comment on why identity colors'
                   // "soft" text is deliberately unverified) and paired with
@@ -176,18 +181,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   // WCAG-contrast-checked counterpart harmonies.ts already
                   // generates specifically to sit on `-info-bg`, the same
                   // pairing ThemeEditor.tsx already uses.
-                  color: isActive ? 'var(--ai-subtheme-info-text)' : 'var(--ai-text-primary, #111827)',
-                  background: isActive ? 'var(--ai-subtheme-info-bg, rgba(59, 130, 246, 0.1))' : 'transparent',
+                  color: isActive ? 'var(--ai-color-info-text)' : 'var(--ai-color-text)',
+                  background: isActive ? 'var(--ai-color-info-bg)' : 'transparent',
                   cursor: item.disabled ? 'not-allowed' : 'pointer',
                   opacity: item.disabled ? 0.5 : 1,
                 }}
               >
-                {item.icon && <span style={{ flexShrink: 0, display: 'inline-flex' }}>{item.icon}</span>}
-                {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>}
+                {item.icon && <span aria-hidden="true" style={{ flexShrink: 0, display: 'inline-flex' }}>{item.icon}</span>}
+                {collapsed ? (
+                  <VisuallyHidden>{item.label}</VisuallyHidden>
+                ) : (
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+                )}
               </BaseNavigationMenu.Link>
             </BaseNavigationMenu.Item>
           );
         })}
+        </InstanceOverrideScope>
       </BaseNavigationMenu.List>
     </BaseNavigationMenu.Root>
   );

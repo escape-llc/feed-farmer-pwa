@@ -1,3 +1,4 @@
+'use client';
 import { useMemo, useSyncExternalStore } from 'react';
 import useFeedStore from './store';
 import type { ArticleRecord } from './types';

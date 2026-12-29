@@ -5,16 +5,18 @@ import { Group } from '@visx/group';
 import { Pie } from '@visx/shape';
 import { useTooltip } from '@visx/tooltip';
 import { ChartLegend } from './ChartLegend';
+import { useRovingFocus } from './useRovingFocus';
 import { ChartTooltip } from './ChartTooltip';
 import { ChartEmptyState } from './ChartEmptyState';
 import { getSeriesColor } from './chartColors';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 
 export interface PieChartDatum {
   label: string;
   value: number;
 }
 
-export interface PieChartProps {
+export interface PieChartProps extends DataAttributes {
   /** Slices to render. More than 8 are folded: the largest 7 keep their own slice, the rest merge into "Other" — a chart never generates a 9th categorical hue (see `chartColors.ts`). */
   data: PieChartDatum[];
   /** SVG width and height in pixels — pie charts render square, so only the smaller of the two is used. @default 320 */
@@ -62,11 +64,14 @@ export const PieChart: React.FC<PieChartProps> = ({
   innerRadius = 0,
   title = 'Pie chart',
   legendPosition = 'bottom',
+  ...rest
 }) => {
   const { tooltipData, tooltipLeft, tooltipTop, tooltipOpen, showTooltip, hideTooltip } = useTooltip<HoverDatum>();
 
   const folded = useMemo(() => foldToOther(data), [data]);
   const total = useMemo(() => folded.reduce((sum, d) => sum + d.value, 0), [folded]);
+
+  const { getItemProps } = useRovingFocus(folded.length);
 
   const size = Math.min(width, height);
   const outerRadius = size / 2 - 8;
@@ -90,7 +95,7 @@ export const PieChart: React.FC<PieChartProps> = ({
 
   return (
     <div style={{ position: 'relative', display: isSide ? 'inline-flex' : 'block', alignItems: isSide ? 'center' : undefined, gap: isSide ? '1.25rem' : undefined }}>
-      <svg width={width} height={height} role="graphics-document" aria-roledescription="pie chart" aria-label={title}>
+      <svg {...pickDataAttributes(rest)} width={width} height={height} role="graphics-document" aria-roledescription="pie chart" aria-label={title}>
         <title>{title}</title>
         <Group top={height / 2} left={width / 2}>
           <Pie
@@ -104,6 +109,7 @@ export const PieChart: React.FC<PieChartProps> = ({
             {pie =>
               pie.arcs.map((arc, i) => {
                 const color = getSeriesColor(i);
+                const roving = getItemProps(i);
                 const isHovered = tooltipOpen && tooltipData?.label === arc.data.label;
                 const centroid = pie.path.centroid(arc);
                 const percent = total > 0 ? (arc.data.value / total) * 100 : 0;
@@ -112,12 +118,12 @@ export const PieChart: React.FC<PieChartProps> = ({
                     key={arc.data.label}
                     d={pie.path(arc) ?? undefined}
                     fill={color}
-                    stroke={isHovered ? 'var(--ai-bg-surface)' : 'none'}
+                    stroke={isHovered ? 'var(--ai-color-surface)' : 'none'}
                     style={
                       isHovered
                         ? ({
-                            strokeWidth: 'var(--ai-chart-hover-ring-width, 0.125rem)',
-                            filter: 'brightness(var(--ai-chart-hover-brightness, 1.1))',
+                            strokeWidth: 'var(--ai-chart-hover-ring-width)',
+                            filter: 'brightness(var(--ai-chart-hover-brightness))',
                           } as React.CSSProperties)
                         : undefined
                     }
@@ -126,9 +132,14 @@ export const PieChart: React.FC<PieChartProps> = ({
                     aria-label={`${arc.data.label}: ${arc.data.value} (${percent.toFixed(1)}%)`}
                     onPointerMove={() => handleHover(arc.data, color, centroid)}
                     onPointerLeave={hideTooltip}
-                    onFocus={() => handleHover(arc.data, color, centroid)}
+                    ref={roving.ref}
+                    onKeyDown={roving.onKeyDown}
+                    onFocus={() => {
+                      roving.onFocus();
+                      handleHover(arc.data, color, centroid);
+                    }}
                     onBlur={hideTooltip}
-                    tabIndex={0}
+                    tabIndex={roving.tabIndex}
                   />
                 );
               })

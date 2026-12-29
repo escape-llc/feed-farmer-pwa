@@ -3,12 +3,18 @@
 import React, { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import useEmblaCarousel from 'embla-carousel-react';
 import { aiBus } from '../../eventBus/eventBus';
+import { useAIEvent } from '../../eventBus/useAIEvent';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, paintBg } from '../../theme/ruleReads';
+import { factorQuery } from '../../theme/factors';
+import { useTargetDocument } from '../../theme/targetDocumentContext';
 import { useStableId } from '../shared/useStableId';
 import { VisuallyHidden } from '../Layout/VisuallyHidden';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { type SubthemeName } from '../../theme/subtheme';
-import { CarouselThemeSlice, type CarouselSliceState } from './CarouselSlice';
+import { carouselGrouped, type CarouselSlicePatch } from './CarouselSlice';
 import { useLocaleStrings } from '../Locale/LocaleContext';
+import { useSurfaceContainer, frameStyle } from '../../theme/SurfaceContext';
 
 /** Data shape for each slide in a `<Carousel>`. */
 export interface CarouselSlideItem {
@@ -24,7 +30,7 @@ export interface CarouselSlideItem {
  * Wraps `embla-carousel-react`'s `useEmblaCarousel` hook — Embla owns the
  * drag/swipe/loop physics, this component owns the slide markup and theming.
  */
-export interface CarouselProps {
+export interface CarouselProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Array of slides to render. */
@@ -40,7 +46,7 @@ export interface CarouselProps {
   /** Change callback fired whenever the active slide changes, from drag, arrow click, dot click, or autoplay. */
   onSlideChange?: (index: number) => void;
   /** Per-instance overrides for arrow size, dot size/colour, and slide gap. */
-  overrides?: Partial<CarouselSliceState> & { subtheme?: SubthemeName };
+  overrides?: CarouselSlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
@@ -48,6 +54,7 @@ export interface CarouselProps {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Hand-roll swipe/drag physics, loop index math, or a `setInterval`-only slideshow for a slide viewport
  * @manifestAntiPatternInstead Use `<Carousel>` — `embla-carousel-react` owns the drag/swipe/loop math; nav arrows and dot indicators are already themed and wired to it
+ * @manifestAntiPatternDetect Grep for `setInterval` or `onTouchStart`/`onPointerDown` driving a `translateX` or slide index; also `slideIndex`, `currentSlide`; read each match
  */
 export const Carousel: React.FC<CarouselProps> = ({
   id: propId,
@@ -56,11 +63,14 @@ export const Carousel: React.FC<CarouselProps> = ({
   autoplay,
   onSlideChange,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'carousel');
   const strings = useLocaleStrings().carousel;
-  const { vars } = useSliceOverrides(CarouselThemeSlice, overrides);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(carouselGrouped, overrides);
   const [emblaRef, emblaApi] = useEmblaCarousel({ loop });
+  // Each slide is a frame one level down (siblings, so each takes depth + 1); the carousel itself draws no line.
+  const surface = useSurfaceContainer({ drawsBorder: false });
 
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
@@ -100,7 +110,7 @@ export const Carousel: React.FC<CarouselProps> = ({
     // sanction this shape) -- emblaApi is Embla's own instance, not
     // something React renders, so its initial snap-list/selection can only
     // be read once this effect actually runs, not during render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // eslint-disable-next-line react-hooks-js/set-state-in-effect
     setScrollSnaps(emblaApi.scrollSnapList());
     onSelect();
     emblaApi.on('select', onSelect);
@@ -111,11 +121,52 @@ export const Carousel: React.FC<CarouselProps> = ({
     };
   }, [emblaApi, onSelect]);
 
+  // Autoplay pauses while the pointer is over the carousel or focus is inside
+  // it (WCAG 2.2.2: moving content needs a way to stop), and never runs for a
+  // user for whom the theme's motion is off. The theme emits `--ai-motion-on`
+  // (1, or 0 in the reduced-motion zero form), so this reads the computed
+  // value instead of asking the OS itself. It is re-read whenever that value
+  // can change (a theme commit, the OS setting) and whenever the pause or
+  // stop state changes. Both the value and the OS setting are those of the
+  // provider's `targetDocument` (an iframe, a popup) when it has one.
+  const targetDocument = useTargetDocument();
+  const [autoplayPaused, setAutoplayPaused] = useState(false);
+  // `undefined` until the preference has been read (the server render and the
+  // client's first commit): nothing rotates on an unread preference, but the
+  // rotation control is there.
+  const [reducedMotion, setReducedMotion] = useState<boolean | undefined>(undefined);
+  // The rotation control (APG) is an explicit user choice that hover and focus
+  // never override: once stopped, rotation stays stopped until started again.
+  const [userStopped, setUserStopped] = useState(false);
+  const readMotion = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    const doc = targetDocument ?? document;
+    const view = doc.defaultView ?? window;
+    const motionOn = view.getComputedStyle(doc.documentElement).getPropertyValue('--ai-motion-on').trim();
+    setReducedMotion(motionOn === '0');
+  }, [targetDocument]);
+  // Emitted by ThemeProvider after a theme commit, when the root sheet already
+  // holds the new value.
+  useAIEvent('theme:changed', readMotion);
   useEffect(() => {
-    if (!emblaApi || !autoplay) return;
+    // Reads an external system's current value (the computed style).
+    // eslint-disable-next-line react-hooks-js/set-state-in-effect
+    readMotion();
+    // The OS reduced-motion setting changes the root sheet's `--ai-motion-on`
+    // without any theme commit, so re-read when it flips.
+    const view = targetDocument?.defaultView ?? window;
+    if (typeof view.matchMedia !== 'function') return;
+    const mql = view.matchMedia(factorQuery('R', 'reduce'));
+    mql.addEventListener('change', readMotion);
+    return () => mql.removeEventListener('change', readMotion);
+  }, [readMotion, targetDocument, autoplay, autoplayPaused, userStopped]);
+  const autoplayRunning = !!autoplay && !userStopped && !autoplayPaused && reducedMotion === false;
+
+  useEffect(() => {
+    if (!emblaApi || !autoplay || !autoplayRunning) return;
     const interval = setInterval(() => emblaApi.scrollNext(), autoplay.delayMs);
     return () => clearInterval(interval);
-  }, [emblaApi, autoplay]);
+  }, [emblaApi, autoplay, autoplayRunning]);
 
   // Hand-rolled roving tabindex + arrow-key nav for the dot tablist: unlike
   // TabStrip/Stepper (real tab primitives), the dots drive Embla's own
@@ -151,28 +202,106 @@ export const Carousel: React.FC<CarouselProps> = ({
     [emblaApi, loop, scrollSnaps.length]
   );
 
+  // Tabs and slides pair 1:1 only when Embla reports one snap point per slide.
+  const paired = scrollSnaps.length > 1 && scrollSnaps.length === slides.length;
+  const tabId = (index: number) => `${id}-tab-${index}`;
+  const panelId = (index: number) => `${id}-slide-${index}`;
+
   return (
-    <div style={{ position: 'relative', width: '100%', ...vars }}>
+    <div
+      {...pickDataAttributes(rest)}
+      style={{ position: 'relative', width: '100%', ...vars }}
+      onMouseEnter={() => setAutoplayPaused(true)}
+      onMouseLeave={() => setAutoplayPaused(false)}
+      onFocus={() => setAutoplayPaused(true)}
+      onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAutoplayPaused(false);
+      }}
+    >
+      {/* APG rotation control: first in reading and Tab order. Nothing rotates
+          under reduced motion, so there is nothing to stop and it is omitted. */}
+      {autoplay && !reducedMotion && (
+        <button
+          type="button"
+          onClick={() => setUserStopped(stopped => !stopped)}
+          aria-label={userStopped ? strings.startRotation : strings.stopRotation}
+          className="ai-btn ai-focus-ring"
+          style={{
+            position: 'absolute',
+            top: '0.75rem',
+            left: '0.75rem',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: 'var(--ai-carousel-arrow-size)',
+            height: 'var(--ai-carousel-arrow-size)',
+            ...cornerRadius('50%'),
+            background: paintBg('var(--ai-color-surface)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
+            cursor: 'pointer',
+            boxShadow: 'var(--ai-shadow-sm)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
+          }}
+        >
+          <span aria-hidden="true">{userStopped ? '▶' : '⏸'}</span>
+        </button>
+      )}
       {/* Autoplay/drag/dot-click all change the visible slide with no
           corresponding focus move -- this is the only announcement a
-          screen-reader user gets that anything changed at all. */}
-      <div aria-live="polite" aria-atomic="true">
+          screen-reader user gets that anything changed at all. While
+          autoplay is rotating on its own it is switched off (APG): a
+          polite announcement every few seconds would talk over the user. */}
+      <div aria-live={autoplayRunning ? 'off' : 'polite'} aria-atomic="true">
         <VisuallyHidden>{strings.currentSlide(selectedIndex + 1, slides.length)}</VisuallyHidden>
       </div>
       <div ref={emblaRef} style={{ overflow: 'hidden', width: '100%' }}>
-        <div style={{ display: 'flex', gap: 'var(--ai-carousel-slide-gap, 1rem)' }}>
-          {slides.map(slide => (
-            <div key={slide.id} style={{ flex: '0 0 100%', minWidth: 0 }}>
-              {slide.content}
-            </div>
-          ))}
+        <div style={{ display: 'flex', gap: 'var(--ai-carousel-slide-gap)' }}>
+          {surface.wrap(slides.map((slide, slideIndex) => {
+            const offscreen = slideIndex !== selectedIndex;
+            return (
+              <div
+                key={slide.id}
+                // Off-screen slides stay mounted for Embla, but their
+                // links and buttons must not be Tab stops or announced.
+                // `inert` is set as a DOM property: the JSX attribute's
+                // type differs between React 18 and 19.
+                ref={el => {
+                  if (el) (el as HTMLElement & { inert: boolean }).inert = offscreen;
+                }}
+                aria-hidden={offscreen ? true : undefined}
+                // The WAI-ARIA carousel pattern: with slide-picker tabs, each
+                // slide is the tabpanel its tab controls. Only when there is
+                // one tab per slide (a multi-slide-per-view layout has fewer
+                // snap points than slides, so the pairing would not be 1:1).
+                {...(paired
+                  ? {
+                      role: 'tabpanel',
+                      id: panelId(slideIndex),
+                      'aria-roledescription': 'slide',
+                      'aria-labelledby': tabId(slideIndex),
+                    }
+                  : {
+                      // Not 1:1 with the tabs: still a slide, just not a tabpanel.
+                      role: 'group',
+                      'aria-roledescription': 'slide',
+                      'aria-label': strings.currentSlide(slideIndex + 1, slides.length),
+                    })}
+                {...surface.attrs}
+                style={{ flex: '0 0 100%', minWidth: 0, ...frameStyle(surface) }}
+              >
+                <InstanceOverrideScope sliceId={carouselGrouped.id} groups={overriddenGroups}>{slide.content}</InstanceOverrideScope>
+              </div>
+            );
+          }))}
         </div>
       </div>
 
-      {canScrollPrev && (
-        <button
+      <button
           type="button"
-          onClick={() => emblaApi?.scrollPrev()}
+          aria-disabled={canScrollPrev ? undefined : true}
+          onClick={() => { if (canScrollPrev) emblaApi?.scrollPrev(); }}
           aria-label={strings.previousSlide}
           className="ai-btn"
           style={{
@@ -184,25 +313,25 @@ export const Carousel: React.FC<CarouselProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: 'var(--ai-carousel-arrow-size, 2.75rem)',
-            height: 'var(--ai-carousel-arrow-size, 2.75rem)',
-            borderRadius: '50%',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
-            cursor: 'pointer',
-            boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.25rem rgba(0,0,0,0.15))',
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+            width: 'var(--ai-carousel-arrow-size)',
+            height: 'var(--ai-carousel-arrow-size)',
+            ...cornerRadius('50%'),
+            background: paintBg('var(--ai-color-surface)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
+            cursor: canScrollPrev ? 'pointer' : 'not-allowed',
+            opacity: canScrollPrev ? 1 : 0.4,
+            boxShadow: 'var(--ai-shadow-sm)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
           }}
         >
           ◀
         </button>
-      )}
 
-      {canScrollNext && (
-        <button
+      <button
           type="button"
-          onClick={() => emblaApi?.scrollNext()}
+          aria-disabled={canScrollNext ? undefined : true}
+          onClick={() => { if (canScrollNext) emblaApi?.scrollNext(); }}
           aria-label={strings.nextSlide}
           className="ai-btn"
           style={{
@@ -214,20 +343,20 @@ export const Carousel: React.FC<CarouselProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: 'var(--ai-carousel-arrow-size, 2.75rem)',
-            height: 'var(--ai-carousel-arrow-size, 2.75rem)',
-            borderRadius: '50%',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
-            cursor: 'pointer',
-            boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.25rem rgba(0,0,0,0.15))',
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+            width: 'var(--ai-carousel-arrow-size)',
+            height: 'var(--ai-carousel-arrow-size)',
+            ...cornerRadius('50%'),
+            background: paintBg('var(--ai-color-surface)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
+            cursor: canScrollNext ? 'pointer' : 'not-allowed',
+            opacity: canScrollNext ? 1 : 0.4,
+            boxShadow: 'var(--ai-shadow-sm)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
           }}
         >
           ▶
         </button>
-      )}
 
       {scrollSnaps.length > 1 && (
         <div
@@ -248,6 +377,8 @@ export const Carousel: React.FC<CarouselProps> = ({
               }}
               type="button"
               role="tab"
+              id={tabId(index)}
+              {...(paired ? { 'aria-controls': panelId(index) } : {})}
               tabIndex={index === selectedIndex ? 0 : -1}
               aria-selected={index === selectedIndex}
               aria-label={strings.goToSlide(index + 1)}
@@ -255,20 +386,21 @@ export const Carousel: React.FC<CarouselProps> = ({
               onKeyDown={event => onDotKeyDown(event, index)}
               className="ai-btn ai-focus-ring"
               style={{
-                width: 'var(--ai-carousel-dot-size, 0.5rem)',
-                height: 'var(--ai-carousel-dot-size, 0.5rem)',
+                width: 'var(--ai-carousel-dot-size)',
+                height: 'var(--ai-carousel-dot-size)',
                 padding: 0,
-                borderRadius: '50%',
+                ...cornerRadius('50%'),
                 border: 'none',
-                background:
+                background: paintBg(
                   index === selectedIndex
-                    ? 'var(--ai-carousel-dot-active-color, var(--ai-color-primary, #3b82f6))'
-                    : 'var(--ai-border, #d1d5db)',
+                    ? 'var(--ai-carousel-dot-active-color)'
+                    : 'var(--ai-color-border)'
+                ),
                 cursor: 'pointer',
                 ['--ai-btn-bg' as string]:
                   index === selectedIndex
-                    ? 'var(--ai-carousel-dot-active-color, var(--ai-color-primary, #3b82f6))'
-                    : 'var(--ai-border, #d1d5db)',
+                    ? 'var(--ai-carousel-dot-active-color)'
+                    : 'var(--ai-color-border)',
               }}
             />
           ))}

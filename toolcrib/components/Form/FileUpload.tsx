@@ -1,6 +1,6 @@
 'use client';
 
-/* eslint-disable react-hooks/refs -- previewUrlsRef is read during render
+/* eslint-disable react-hooks-js/refs -- previewUrlsRef is read during render
    (line ~308, looking up an already-created object URL to display) but is
    only ever WRITTEN inside real event handlers (addFiles/removeItem
    above) or an unmount-cleanup effect -- never during render itself. A
@@ -14,20 +14,26 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 import { useOptionalFormContext } from './FormContext';
 import { FieldContext } from './FieldContext';
+import { useFieldInvalid, INVALID_COLOR } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
 import { Button } from './FormComponents';
 import { Progress } from '../Progress/Progress';
 import { AspectRatio } from '../Layout/AspectRatio';
 import { aiBus } from '../../eventBus/eventBus';
-import { getSparseVariables } from '../../theme/slice';
-import { FileUploadThemeSlice, type FileUploadSliceState, type FileUploadDensity } from './FileUploadSlice';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { setTo } from '../../theme/patchAlgebra';
+import { fileUploadGrouped, type FileUploadSlicePatch, type FileUploadDensity } from './FileUploadSlice';
 import { CONTROL_FONT_SIZE_VAR, type ControlSize } from '../../theme/controlSize';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
+import { cornerRadius, readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 
 const SIZE_TO_DENSITY: Record<ControlSize, FileUploadDensity> = {
-  sm: 'compact',
-  md: 'normal',
-  lg: 'spacious',
+  sm: 'sm',
+  md: 'md',
+  lg: 'lg',
 };
 
 /** A single file's upload lifecycle, tracked internally by `<FileUpload>`. */
@@ -42,7 +48,7 @@ export interface FileUploadItem {
 }
 
 /** Props for the `<FileUpload>` drag-and-drop file picker. */
-export interface FileUploadProps {
+export interface FileUploadProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Native `accept` attribute, e.g. `'image/*'` or `'.pdf,.docx'`. */
@@ -66,15 +72,19 @@ export interface FileUploadProps {
   /** Fired whenever the accepted file list changes (add, remove, or status change). */
   onFilesChange?: (files: FileUploadItem[]) => void;
   /** Per-instance override for dropzone padding density. `overrides.density` wins over `size` below if both are set. */
-  overrides?: Partial<FileUploadSliceState>;
-  /** Control size, standardized with `<Button>` and every other sized control — maps onto the same `density` scale as `overrides.density` (`sm`→`'compact'`, `md`→`'normal'`, `lg`→`'spacious'`) and scales the dropzone's own label text. @default 'md' */
+  overrides?: FileUploadSlicePatch;
+  /** Control size, standardized with `<Button>` and every other sized control — maps onto the same step of `overrides.density` (`sm`→`'sm'`, `md`→`'md'`, `lg`→`'lg'`) and scales the dropzone's own label text. @default 'md' */
   size?: ControlSize;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
   squareCorners?: SquareCornerOption;
   /** Accessible name for the dropzone. Only needed outside a `<FormField label>`, whose label names it already. */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
   /** Id of the element that names the dropzone. Used instead of the inherited `<FormField>` label when set. */
   'aria-labelledby'?: string;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
 }
 
 function formatBytes(bytes: number): string {
@@ -86,6 +96,8 @@ function formatBytes(bytes: number): string {
 /**
  * @manifest Drag-and-drop file picker with per-file progress and image thumbnails, bound to Form context
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
 export const FileUpload: React.FC<FileUploadProps> = ({
   name: propName,
@@ -100,15 +112,21 @@ export const FileUpload: React.FC<FileUploadProps> = ({
   size = 'md',
   squareCorners,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
   'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const fieldName = propName || fieldCtx.name || '';
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const fileUploadVars = getSparseVariables(FileUploadThemeSlice, { density: SIZE_TO_DENSITY[size], ...overrides });
+  const { vars: fileUploadVars } = useInstanceScopedOverrides(fileUploadGrouped, { density: setTo({ step: SIZE_TO_DENSITY[size] }), ...overrides });
   const uiGroupSquareCorners = useUIGroupSquareCorners();
+  const separation = useSeparation();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextIdRef = useRef(0);
@@ -162,14 +180,32 @@ export const FileUpload: React.FC<FileUploadProps> = ({
       isMountRef.current = true;
     };
   }, []);
+  // The Form emptied the field from outside (resetForm): drop the list too,
+  // or it keeps showing files the Form no longer holds. Our own writes never
+  // trip this: an add writes a non-empty list, and removing the last file
+  // has already emptied `items`.
+  const formFiles = fieldName && formContext ? (formContext.values[fieldName] as File[] | undefined) : undefined;
+  const [prevFormFiles, setPrevFormFiles] = useState(formFiles);
+  if (formFiles !== prevFormFiles) {
+    setPrevFormFiles(formFiles);
+    if ((formFiles?.length ?? 0) === 0 && items.length > 0) setItems([]);
+  }
+
   useEffect(() => {
     if (isMountRef.current) {
       isMountRef.current = false;
       return;
     }
+    if (items.length === 0) {
+      previewUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+      previewUrlsRef.current.clear();
+    }
     aiBus.emit('fileupload:changed', { name: fieldName, fileCount: items.length });
     if (onFilesChange) onFilesChange(items);
-    if (fieldName && formContext) {
+    // Already empty in the Form (a reset just cleared it): writing [] again
+    // would mark the field touched right after the reset untouched it.
+    const alreadyEmpty = items.length === 0 && (formFiles?.length ?? 0) === 0;
+    if (fieldName && formContext && !alreadyEmpty) {
       formContext.setFieldValue(fieldName, items.map(i => i.file));
       formContext.setFieldTouched(fieldName, true);
     }
@@ -260,9 +296,12 @@ export const FileUpload: React.FC<FileUploadProps> = ({
   return (
     <div style={{ width: '100%' }}>
       <div
+        {...pickDataAttributes(rest)}
         role="button"
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled}
+        aria-invalid={isError || undefined}
+        aria-describedby={describedBy}
         {...(ariaLabel ? { 'aria-label': ariaLabel } : { 'aria-labelledby': ariaLabelledBy ?? fieldCtx.labelId })}
         onClick={() => !disabled && inputRef.current?.click()}
         onKeyDown={e => {
@@ -282,37 +321,34 @@ export const FileUpload: React.FC<FileUploadProps> = ({
           if (!disabled && e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files);
         }}
         className="ai-focus-ring"
-        style={{
+        style={readCorners({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           gap: '0.5rem',
           width: '100%',
-          padding: 'var(--ai-fileupload-dropzone-padding, 1.5rem)',
-          borderTopLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-          borderTopRightRadius: 'var(--ai-radius-md, 0.375rem)',
-          borderBottomLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-          borderBottomRightRadius: 'var(--ai-radius-md, 0.375rem)',
+          padding: 'var(--ai-fileupload-dropzone-padding)',
+          borderTopLeftRadius: 'var(--ai-radius-md)',
+          borderTopRightRadius: 'var(--ai-radius-md)',
+          borderBottomLeftRadius: 'var(--ai-radius-md)',
+          borderBottomRightRadius: 'var(--ai-radius-md)',
           // Issue #402: accent, not primary -- a drag-over highlight is a
           // momentary active-interaction cue, distinct from the toolkit's
           // persistent selected/checked identity color, so it reuses the
           // same accent role Splitter's own drag-handle just adopted for
           // the identical reason.
-          border: `0.125rem dashed ${isDragOver ? 'var(--ai-color-accent, #8b5cf6)' : 'var(--ai-border, #d1d5db)'}`,
-          background: isDragOver ? 'color-mix(in srgb, var(--ai-color-accent, #8b5cf6) 8%, transparent)' : 'var(--ai-bg-container, #f9fafb)',
+          border: `0.125rem dashed ${isDragOver ? 'var(--ai-color-accent)' : isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+          background: isDragOver ? 'color-mix(in srgb, var(--ai-color-accent) 8%, transparent)' : 'var(--ai-color-surface-container)',
           boxSizing: 'border-box',
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.6 : 1,
-          outline: 'none',
           textAlign: 'center',
-          // No inline transition -- .ai-focus-ring's own shared rule
-          // (interactionStyles.ts) already covers background-color and
-          // border-color and is !important, so this would be silently
-          // discarded outright, not just redundant (issue #411).
+          // No inline outline or transition -- .ai-focus-ring's own shared
+          // rule (interactionStyles.ts) declares both (issue #411).
           ...fileUploadVars,
           ...cornerOverrides,
-        }}
+        })}
       >
         <input
           ref={inputRef}
@@ -326,18 +362,18 @@ export const FileUpload: React.FC<FileUploadProps> = ({
           }}
           style={{ display: 'none' }}
         />
-        <span style={{ fontSize: CONTROL_FONT_SIZE_VAR[size], color: 'var(--ai-text-primary, #111827)' }}>
+        <span style={{ fontSize: CONTROL_FONT_SIZE_VAR[size], color: 'var(--ai-color-text)' }}>
           Drag and drop {multiple ? 'files' : 'a file'} here, or click to browse
         </span>
         {accept && (
-          <span style={{ fontSize: '0.75rem', color: 'var(--ai-text-secondary, #6b7280)' }}>Accepted: {accept}</span>
+          <span style={{ fontSize: '0.75rem', color: 'var(--ai-color-text-muted)' }}>Accepted: {accept}</span>
         )}
       </div>
 
       {rejections.length > 0 && (
         <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.125rem' }}>
           {rejections.map((r, i) => (
-            <span key={i} style={{ fontSize: '0.75rem', color: 'var(--ai-subtheme-error, #ef4444)' }}>{r}</span>
+            <span key={i} style={{ fontSize: '0.75rem', color: 'var(--ai-color-error)' }}>{r}</span>
           ))}
         </div>
       )}
@@ -354,23 +390,23 @@ export const FileUpload: React.FC<FileUploadProps> = ({
                   alignItems: 'center',
                   gap: '0.625rem',
                   padding: '0.5rem',
-                  border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-                  borderRadius: 'var(--ai-radius-md, 0.375rem)',
-                  background: 'var(--ai-bg-surface, #ffffff)',
+                  border: 'thin solid var(--ai-color-border)',
+                  ...cornerRadius('var(--ai-radius-md)'),
+                  background: 'var(--ai-color-surface)',
                 }}
               >
                 {previewUrl && (
                   <div style={{ width: '2.5rem', flexShrink: 0 }}>
                     <AspectRatio ratio={1}>
-                      <img src={previewUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--ai-radius-sm, 0.25rem)' }} />
+                      <img src={previewUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', ...cornerRadius('var(--ai-radius-sm)') }} />
                     </AspectRatio>
                   </div>
                 )}
                 <div style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                  <span style={{ fontSize: '0.8125rem', color: 'var(--ai-text-primary, #111827)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ fontSize: '0.8125rem', color: 'var(--ai-color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {item.file.name}
                   </span>
-                  <span style={{ fontSize: '0.6875rem', color: 'var(--ai-text-secondary, #6b7280)' }}>
+                  <span style={{ fontSize: '0.6875rem', color: 'var(--ai-color-text-muted)' }}>
                     {formatBytes(item.file.size)}
                     {item.status === 'error' && ` · ${item.error}`}
                   </span>

@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useEffect, type ReactNode } from 'react';
+import React, { type ReactNode } from 'react';
 import { type MarginMode, resolveMargin } from '../../theme/margin';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
 import { useCornerSquaring } from '../Splitter/LayoutDomainContext';
+import { readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
 import { type StyleFreeAttributes } from '../../theme/safeProps';
 
@@ -34,20 +32,7 @@ export interface ContentProps extends StyleFreeAttributes<HTMLDivElement> {
   squareCorners?: SquareCornerOption;
 }
 
-/**
- * Fills whatever container it's placed in (`height: 100%`, `width: 100%`)
- * and establishes a new flex-column domain for its children — the layout
- * root for a screen region, e.g. the direct child of a `<Splitter.Panel>`
- * or `<AppShell.Main>`. Pair with `<Content.Grow>` for a child that should
- * flex-grow to fill whatever space is left over inside that domain (a
- * scrollable body below a fixed-height header, for example) rather than
- * establish a domain of its own.
- * @manifest Fills its container and establishes a flex-column layout domain for its children
- * @manifestCategory Layout Primitives
- */
-export const Content: React.FC<ContentProps> & {
-  Grow: React.FC<ContentGrowProps>;
-} = ({ children, gap = 'md', marginMode, squareCorners, ...props }) => {
+const ContentRoot: React.FC<ContentProps> = ({ children, gap = 'md', marginMode, squareCorners, ...props }) => {
   // Gated like Splitter.Panel's: an explicit squareCorners is an override,
   // and resolveSquareCorners('none') returns {}, which can't undo domain
   // squaring already spread in ahead of it (issue #690).
@@ -57,7 +42,7 @@ export const Content: React.FC<ContentProps> & {
   return (
     <div
       {...props}
-      style={{
+      style={readCorners({
         height: '100%',
         width: '100%',
         boxSizing: 'border-box',
@@ -67,7 +52,7 @@ export const Content: React.FC<ContentProps> & {
         gap: resolveMargin(marginMode, gap),
         ...domainCornerStyle,
         ...resolveSquareCorners(squareCorners ?? uiGroupSquareCorners),
-      }}
+      })}
     >
       {children}
     </div>
@@ -77,23 +62,6 @@ export const Content: React.FC<ContentProps> & {
 /** Props for the `<Content.Grow>` slot. */
 export interface ContentGrowProps extends StyleFreeAttributes<HTMLDivElement> {
   children: ReactNode;
-}
-
-const CONTENT_GROW_STYLE_ID = 'toolcrib-content-grow-styles';
-
-// Same fix as TabStrip.Panel's (see injectTabPanelStyles there): this box
-// scrolls its overflow, but its direct children default to flex-shrink:1,
-// so taller-than-available content gets crushed to fit instead of
-// overflowing into the scroll (issue #690). A child that sets its own
-// inline `flex` (Card layout="auto", TabStrip.Panel) still wins over this
-// stylesheet rule, so fill-the-region children keep working.
-function injectContentGrowStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    CONTENT_GROW_STYLE_ID,
-    `.ai-content-grow > * { flex-shrink: 0; }`,
-    targetDocument,
-    nonce
-  );
 }
 
 /**
@@ -108,12 +76,6 @@ function injectContentGrowStyles(targetDocument?: Document, nonce?: string): voi
  * fixed-height header).
  */
 const ContentGrow: React.FC<ContentGrowProps> = ({ children, ...props }) => {
-  const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectContentGrowStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
-
   return (
     <div
       // Focusable by default so a keyboard-only user can actually reach and
@@ -138,5 +100,20 @@ const ContentGrow: React.FC<ContentGrowProps> = ({ children, ...props }) => {
   );
 };
 
-Content.Grow = ContentGrow;
-Content.Grow.displayName = 'Content.Grow';
+/**
+ * Fills whatever container it's placed in (`height: 100%`, `width: 100%`)
+ * and establishes a new flex-column domain for its children — the layout
+ * root for a screen region, e.g. the direct child of a `<Splitter.Panel>`
+ * or `<AppShell.Main>`. Pair with `<Content.Grow>` for a child that should
+ * flex-grow to fill whatever space is left over inside that domain (a
+ * scrollable body below a fixed-height header, for example) rather than
+ * establish a domain of its own.
+ * @manifest Fills its container and establishes a flex-column layout domain for its children
+ * @manifestCategory Layout Primitives
+ */
+export const Content: React.FC<ContentProps> & {
+  Grow: React.FC<ContentGrowProps>;
+} = /* @__PURE__ */ Object.assign(ContentRoot, {
+  Grow: /* @__PURE__ */ Object.assign(ContentGrow, { displayName: 'Content.Grow' }),
+  displayName: 'Content',
+});

@@ -5,22 +5,26 @@ import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 import {
   TimeField as AriaTimeField,
   DateInput,
-  DateSegment,
   Label,
 } from 'react-aria-components/TimeField';
 import { I18nProvider } from 'react-aria-components/I18nProvider';
 import { focusRingClassName } from './focusRing';
+import { DateTimeSegment } from './DateTimeSegment';
 import { Time } from '@internationalized/date';
 import { useOptionalFormContext } from '../Form/FormContext';
 import { FieldContext } from '../Form/FieldContext';
+import { useFieldInvalid, INVALID_COLOR } from '../Form/useFieldInvalid';
+import { useFieldDescribedBy } from '../Form/useFieldDescribedBy';
 import { aiBus } from '../../eventBus/eventBus';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 import { CONTROL_FONT_SIZE_VAR, resolveControlPadding, type ControlSize } from '../../theme/controlSize';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
+import { readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 
 /** Props for the `<TimeField>` segmented time input. */
-export interface TimeFieldProps {
+export interface TimeFieldProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Label rendered above the input. */
@@ -64,6 +68,10 @@ export interface TimeFieldProps {
   'aria-label'?: string;
   /** Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set. */
   'aria-labelledby'?: string;
+  /** Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
   squareCorners?: SquareCornerOption;
 }
@@ -71,8 +79,11 @@ export interface TimeFieldProps {
 /**
  * @manifest Segmented time input (hour/minute/second, individually keyboard-editable) built on React Aria Components
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  * @manifestAntiPatternAvoid Hand-roll a segmented time input (separate hour/minute/second `<input>`s with manual tab-order and validation)
  * @manifestAntiPatternInstead Use `<TimeField>` with an `@internationalized/date` `Time` value — individually keyboard-editable segments come for free
+ * @manifestAntiPatternDetect Grep for separate hour/minute/second `<input>`s, or `<input type="time">` (the latter is also covered by lint rule `prefer-toolcrib-component`); read each match
  */
 export const TimeField: React.FC<TimeFieldProps> = ({
   name: propName,
@@ -87,15 +98,27 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   size = 'md',
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   squareCorners,
+  ...rest
 }) => {
   const isDisabled = useFieldsetDisabled(isDisabledProp);
   const fieldCtx = useContext(FieldContext);
   const fieldName = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
+  const registerField = formContext?.registerField;
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
-  useInjectInteractionStyles();
+  const separation = useSeparation();
+
+  // Seeded like NumberField (#880); see DatePicker.
+  React.useEffect(() => {
+    if (fieldName && registerField) registerField(fieldName, defaultValue ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a seed is read once, like any default
+  }, [fieldName, registerField]);
 
   const formValue: Time | null | undefined =
     fieldName && formContext ? (formContext.values[fieldName] as Time | null | undefined) : undefined;
@@ -129,50 +152,44 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   return (
     <I18nProvider locale={locale}>
       <AriaTimeField
+        {...pickDataAttributes(rest)}
         {...(isControlled ? { value: controlledValue ?? null } : { defaultValue: defaultValue ?? undefined })}
         onChange={handleChange}
         granularity={granularity}
         hourCycle={hourCycle}
         isDisabled={isDisabled}
+        isInvalid={isError || undefined}
+        aria-describedby={describedBy}
         aria-label={!label ? ariaLabel : undefined}
-        aria-labelledby={!label ? ariaLabelledBy : undefined}
+        // Inside a <FormField>, named by its label's id (#880); see DatePicker.
+        aria-labelledby={!label ? ariaLabelledBy ?? (!ariaLabel ? fieldCtx.labelId : undefined) : undefined}
       >
         {label && (
-          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-text-primary, #111827)' }}>
+          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-color-text)' }}>
             {label}
           </Label>
         )}
         {/* The ring goes on the bordered field, not the picker's full-width root. */}
         <DateInput
           className={focusRingClassName}
-          style={{
+          style={readCorners({
             display: 'flex',
-            padding: resolveControlPadding(size, 'var(--ai-input-padding, 0.5rem 0.75rem)'),
-            border: `0.0625rem solid var(--ai-border, #d1d5db)`,
-            borderTopLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderTopRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            background: isDisabled ? 'var(--ai-bg-container, #f3f4f6)' : 'var(--ai-bg-surface, #ffffff)',
+            padding: resolveControlPadding(size, 'var(--ai-input-padding)'),
+            border: `thin solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+            borderTopLeftRadius: 'var(--ai-radius-md)',
+            borderTopRightRadius: 'var(--ai-radius-md)',
+            borderBottomLeftRadius: 'var(--ai-radius-md)',
+            borderBottomRightRadius: 'var(--ai-radius-md)',
+            background: isDisabled ? 'var(--ai-color-surface-container)' : 'var(--ai-color-surface)',
             fontSize: CONTROL_FONT_SIZE_VAR[size],
-            color: 'var(--ai-text-primary, #111827)',
+            color: 'var(--ai-color-text)',
             width: 'fit-content',
             cursor: isDisabled ? 'not-allowed' : undefined,
             opacity: isDisabled ? 0.6 : undefined,
             ...cornerOverrides,
-          }}
+          })}
         >
-          {segment => (
-            <DateSegment
-              segment={segment}
-              style={{
-                padding: '0 0.0625rem',
-                textAlign: 'end',
-                color: segment.isPlaceholder ? 'var(--ai-text-secondary, #9ca3af)' : 'var(--ai-text-primary, #111827)',
-                outline: 'none',
-              }}
-            />
-          )}
+          {segment => <DateTimeSegment segment={segment} />}
         </DateInput>
       </AriaTimeField>
     </I18nProvider>

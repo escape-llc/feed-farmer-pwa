@@ -1,42 +1,44 @@
-/** @barrelExport */
-export type MarginMode = 'compact' | 'normal' | 'spacious';
+import { type ThemeSlice } from './slice';
+import { defineGroupedSlice, type SliceState, type SlicePatch } from './groupedSlice';
+import { resolveSize, type Size5, type SizeNone } from './scale';
+import { tierGroup, type TierMode } from './groups/tierGroup';
 
-export function getMarginVariables(mode: MarginMode = 'normal'): Record<string, string> {
-  switch (mode) {
-    case 'compact':
-      return {
-        '--ai-margin-xs': '0.125rem',
-        '--ai-margin-sm': '0.375rem',
-        '--ai-margin-md': '0.625rem',
-        '--ai-margin-lg': '0.875rem',
-        '--ai-margin-xl': '1.25rem',
-        '--ai-margin-gap': '0.625rem',
-      };
-    case 'spacious':
-      return {
-        '--ai-margin-xs': '0.375rem',
-        '--ai-margin-sm': '0.75rem',
-        '--ai-margin-md': '1.25rem',
-        '--ai-margin-lg': '1.75rem',
-        '--ai-margin-xl': '2.5rem',
-        '--ai-margin-gap': '1.25rem',
-      };
-    case 'normal':
-    default:
-      return {
-        '--ai-margin-xs': '0.25rem',
-        '--ai-margin-sm': '0.5rem',
-        '--ai-margin-md': '0.875rem',
-        '--ai-margin-lg': '1.25rem',
-        '--ai-margin-xl': '1.75rem',
-        '--ai-margin-gap': '0.875rem',
-      };
-  }
+/** @barrelExport */
+export type MarginMode = Size5 | SizeNone;
+
+/** The margin family as a section over the viewport (`factors.ts`, support `{W}`), like `paddingGroup`. */
+export const marginGroup = /* @__PURE__ */ tierGroup({
+  vars: { '--ai-margin-xs': 'length', '--ai-margin-sm': 'length', '--ai-margin-md': 'length', '--ai-margin-lg': 'length', '--ai-margin-xl': 'length', '--ai-margin-gap': 'length' },
+  emit: (step: TierMode) => ({
+    '--ai-margin-xs': resolveSize('space', step, 0.5),
+    '--ai-margin-sm': resolveSize('space', step, 1),
+    '--ai-margin-md': resolveSize('space', step, 1.75),
+    '--ai-margin-lg': resolveSize('space', step, 2.5),
+    '--ai-margin-xl': resolveSize('space', step, 3.5),
+    '--ai-margin-gap': resolveSize('space', step, 1.75),
+  }),
+});
+
+export const marginGrouped = /* @__PURE__ */ defineGroupedSlice({
+  id: 'margin',
+  name: 'Margin & Element Spacing Mode',
+  category: 'Layout Primitives',
+  groups: { mode: marginGroup },
+});
+
+export type MarginSliceGroups = typeof marginGrouped.groups;
+/** The margin slice state: `{ mode }`, a section over the viewport. */
+export type MarginSliceState = SliceState<MarginSliceGroups>;
+export type MarginSlicePatch = SlicePatch<MarginSliceGroups>;
+
+/** Unknown or legacy values resolve to `md`. */
+export function getMarginVariables(mode: MarginMode = 'md'): Record<string, string> {
+  return marginGroup.emit(marginGroup.normalize(mode)) as Record<string, string>;
 }
 
 /**
- * Resolves component margin or spacing gap in rem units.
- * If marginModeProp is provided, returns explicit rem margin overriding global setting.
+ * Resolves component margin or spacing gap.
+ * If marginModeProp is provided, returns that mode's explicit margin overriding the global setting.
  * Otherwise returns CSS variable for automatic theme mode scaling.
  */
 export function resolveMargin(
@@ -51,10 +53,9 @@ export function resolveMargin(
   return `var(--ai-margin-${size})`;
 }
 
-export const MarginThemeSlice = {
+// An object literal (with literal id and name) because the docs generator reads slice id/name statically.
+export const MarginThemeSlice: ThemeSlice<MarginSliceState, Record<string, string>, MarginSlicePatch> = /* @__PURE__ */ (() => ({
+  ...marginGrouped.theme,
   id: 'margin',
   name: 'Margin & Element Spacing Mode',
-  category: 'Layout Primitives' as const,
-  defaultState: 'normal' as MarginMode,
-  getCSSVariables: (mode: MarginMode) => getMarginVariables(mode),
-};
+}))();

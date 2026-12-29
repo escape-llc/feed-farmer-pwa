@@ -12,15 +12,19 @@ import {
 import { I18nProvider } from 'react-aria-components/I18nProvider';
 import { Minus, Plus } from 'lucide-react';
 import { useOptionalFormContext } from '../Form/FormContext';
+import { useFieldInvalid, INVALID_COLOR } from '../Form/useFieldInvalid';
+import { useFieldDescribedBy } from '../Form/useFieldDescribedBy';
 import { FieldContext } from '../Form/FieldContext';
 import { aiBus } from '../../eventBus/eventBus';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { paintBg, readCorners } from '../../theme/ruleReads';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 import { CONTROL_FONT_SIZE_VAR, resolveControlPadding, type ControlSize } from '../../theme/controlSize';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
 
 /** Props for the `<NumberField>` numeric input. */
-export interface NumberFieldProps {
+export interface NumberFieldProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. Inside a `<Form>`, the stored value is a real `number` (or `null` when empty). */
   name?: string;
   /** Label rendered above the input. */
@@ -63,6 +67,10 @@ export interface NumberFieldProps {
   size?: ControlSize;
   /** Accessible name when no visible `label` is rendered. Ignored if `label` is set. */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** Same as `aria-label`, referencing an existing visible label's id. Ignored if `label` is set. */
   'aria-labelledby'?: string;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s identical prop. */
@@ -80,16 +88,19 @@ const STEPPER_STYLE: React.CSSProperties = {
   alignSelf: 'stretch',
   padding: 0,
   border: 'none',
-  background: 'transparent',
-  color: 'var(--ai-text-secondary, #6b7280)',
+  background: /* @__PURE__ */ paintBg('transparent'),
+  color: 'var(--ai-color-text-muted)',
   cursor: 'pointer',
 };
 
 /**
  * @manifest Numeric input with −/+ steppers, min/max clamping, step snapping, arrow/PageUp/PageDown keys and locale-aware currency/percent/unit formatting, built on React Aria Components
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  * @manifestAntiPatternAvoid `<Input type="number">` plus hand-rolled +/- buttons, clamping and `Intl.NumberFormat` display
  * @manifestAntiPatternInstead `<NumberField min={0} max={99} formatOptions={{ style: 'currency', currency: 'USD' }} />` — inside a `<Form>` it stores a real `number`
+ * @manifestAntiPatternDetect Grep for `type="number"` and `Intl.NumberFormat` next to hand-written +/- buttons or clamping (`Math.min`/`Math.max` on an input value); read each match
  */
 export const NumberField: React.FC<NumberFieldProps> = ({
   name: propName,
@@ -106,8 +117,11 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   placeholder,
   size = 'md',
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   'aria-labelledby': ariaLabelledBy,
   squareCorners,
+  ...rest
 }) => {
   const isDisabled = useFieldsetDisabled(isDisabledProp);
   const fieldCtx = useContext(FieldContext);
@@ -116,7 +130,7 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   const registerField = formContext?.registerField;
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
-  useInjectInteractionStyles();
+  const separation = useSeparation();
 
   useEffect(() => {
     // Seeded with defaultValue, else null (not the default ''), so an
@@ -133,7 +147,8 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   const isControlled = externalValue !== undefined || isFormBound;
   const formValue = isFormBound ? (formContext!.values[fieldName] as number | null | undefined) : undefined;
   const controlledValue = externalValue !== undefined ? externalValue : formValue;
-  const isError = isFormBound ? !!(formContext!.touched[fieldName] && formContext!.errors[fieldName]) : false;
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
 
   const handleChange = (raw: number) => {
     // React Aria reports an emptied field as NaN; toolcrib's value is null.
@@ -168,46 +183,47 @@ export const NumberField: React.FC<NumberFieldProps> = ({
         style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', width: '100%' }}
       >
         {label && (
-          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-text-primary, #111827)' }}>
+          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-color-text)' }}>
             {label}
           </Label>
         )}
         <Group
           className="ai-focus-ring"
-          style={{
+          style={readCorners({
             display: 'flex',
             alignItems: 'stretch',
             boxSizing: 'border-box',
             width: '100%',
-            border: `var(--ai-input-border-width, 0.0625rem) solid ${isError ? 'var(--ai-subtheme-error, #ef4444)' : 'var(--ai-border, #d1d5db)'}`,
-            borderTopLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderTopRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            background: isDisabled ? 'var(--ai-bg-container, #f3f4f6)' : 'var(--ai-bg-surface, #ffffff)',
+            border: `var(--ai-input-border-width) solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+            borderTopLeftRadius: 'var(--ai-radius-md)',
+            borderTopRightRadius: 'var(--ai-radius-md)',
+            borderBottomLeftRadius: 'var(--ai-radius-md)',
+            borderBottomRightRadius: 'var(--ai-radius-md)',
+            background: isDisabled ? 'var(--ai-color-surface-container)' : 'var(--ai-color-surface)',
             overflow: 'hidden',
             cursor: isDisabled ? 'not-allowed' : undefined,
             opacity: isDisabled ? 0.6 : undefined,
             ...cornerOverrides,
-          }}
+          })}
         >
           <AriaButton slot="decrement" className="ai-btn" style={STEPPER_STYLE}>
             <Minus size="1em" aria-hidden="true" />
           </AriaButton>
           <AriaInput
+            {...pickDataAttributes(rest)}
             placeholder={placeholder}
-            aria-describedby={isError ? `${fieldName}-error` : undefined}
+            aria-describedby={describedBy}
             style={{
               flex: '1 1 auto',
               minWidth: 0,
               boxSizing: 'border-box',
-              padding: resolveControlPadding(size, 'var(--ai-input-padding, 0.5rem 0.75rem)'),
+              padding: resolveControlPadding(size, 'var(--ai-input-padding)'),
               border: 'none',
               outline: 'none',
               background: 'transparent',
               fontSize: CONTROL_FONT_SIZE_VAR[size],
               fontFamily: 'inherit',
-              color: 'var(--ai-text-primary, #111827)',
+              color: 'var(--ai-color-text)',
               textAlign: 'center',
               fontVariantNumeric: 'tabular-nums',
             }}

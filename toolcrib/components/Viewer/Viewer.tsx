@@ -3,9 +3,11 @@
 import React, { useState } from 'react';
 import { aiBus } from '../../eventBus/eventBus';
 import { useStableId } from '../shared/useStableId';
+import { pickDataAttributes } from '../../theme/safeProps';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useOwnEmit } from '../../eventBus/useOwnEmit';
 import { Modal } from '../Overlay/Modal';
+import { useLocaleStrings } from '../Locale/LocaleContext';
 import { ViewerContent, type ViewerContentProps } from './ViewerContent';
 
 /**
@@ -30,6 +32,7 @@ export interface ViewerProps extends Omit<ViewerContentProps, 'onClose'> {
  * @manifestCategory Overlays
  * @manifestAntiPatternAvoid Build a bespoke fullscreen image lightbox, independent of `<Modal>`
  * @manifestAntiPatternInstead Use `<Viewer>` — composes `<ViewerContent>` inside `<Modal>` automatically; nested inside another `<Modal>`, Escape closes only the `<Viewer>`, not the parent
+ * @manifestAntiPatternDetect Grep for a full-screen overlay `<div>` (`position: fixed` with `inset: 0`) showing an enlarged `<img>`; read each match
  */
 export const Viewer: React.FC<ViewerProps> = ({
   id: propId,
@@ -38,6 +41,10 @@ export const Viewer: React.FC<ViewerProps> = ({
   ...contentProps
 }) => {
   const id = useStableId(propId, 'viewer');
+  const strings = useLocaleStrings().viewer;
+  // `data-*` land on the dialog (the Modal), not on the content inside it.
+  const dataProps = pickDataAttributes(contentProps);
+  const innerProps = Object.fromEntries(Object.entries(contentProps).filter(([key]) => !key.startsWith('data-'))) as typeof contentProps;
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
@@ -63,14 +70,15 @@ export const Viewer: React.FC<ViewerProps> = ({
 
   return (
     <Modal
+      {...dataProps}
       id={id}
       isOpen={isOpen}
       onOpenChange={open => handleOpenChange(open)}
       width="90vw"
       height="80vh"
-      aria-label="Media viewer"
+      aria-label={strings.mediaViewer}
     >
-      <ViewerContent id={id} {...contentProps} onClose={() => handleOpenChange(false)} />
+      <ViewerContent id={id} {...innerProps} onClose={() => handleOpenChange(false)} />
     </Modal>
   );
 };

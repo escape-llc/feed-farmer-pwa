@@ -1,28 +1,26 @@
 'use client';
 
-/* eslint-disable react-hooks/rules-of-hooks -- AppShell.Sidebar below is a real
-   component (the documented Component.Slot = (props) => {...} pattern this
-   repo's AGENTS.md manifest section describes for slot discovery), calling
-   useContext/useState/useMemo internally. The lint rule's naming heuristic
-   only recognizes a bare PascalCase identifier as a valid component name, not
-   an `AppShell.Sidebar =` assignment target, so it misreads this as a plain
-   non-component function calling hooks illegally. Confirmed false positive,
-   not a real bug -- this renders and tests correctly today. Scoped to just
-   this one rule for this file; every other react-hooks rule still applies. */
 import React, { type ReactNode, createContext, useContext } from 'react';
-import { type PaddingMode, resolvePadding } from '../../theme/padding';
+import { type PaddingMode, resolveLgPaddingSides, resolvePadding } from '../../theme/padding';
 import { type StyleFreeAttributes } from '../../theme/safeProps';
-import { getSparseVariables } from '../../theme/slice';
-import { AppShellThemeSlice, type AppShellSliceState } from './AppShellSlice';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { OfferInset, useSurfaceContainer } from '../../theme/SurfaceContext';
+import { insetPartAttrs, insetPartPadding } from '../../theme/insetPart';
+import { appShellGrouped, type AppShellSlicePatch } from './AppShellSlice';
 
 // AppShell.Sidebar draws a divider border on the side facing AppShell.Main
 // -- which physical side that is depends entirely on the parent
-// AppShell's own `layout` prop (row vs. row-reverse), not anything
-// Sidebar knows about itself. A small local context, the same shape as
-// this codebase's other "component needs contextual awareness of a
-// choice it doesn't own itself" cases (LayoutDomainContext,
-// StyleDomainContext), rather than threading a prop through.
-const SidebarPositionContext = createContext<'left' | 'right'>('left');
+// AppShell's own `layout` prop, not anything Sidebar knows about itself.
+// A small local context, the same shape as this codebase's other
+// "component needs contextual awareness of a choice it doesn't own
+// itself" cases (LayoutDomainContext, StyleDomainContext), rather than
+// threading a prop through. `inRow` is true only inside a sidebar layout,
+// where the Sidebar also places itself with flex `order`, so Sidebar and
+// Main can be written in either order (#860: row-reverse on the children
+// as written put the sidebar on the wrong side when Main came first).
+const SidebarPositionContext = /* @__PURE__ */ createContext<{ side: 'left' | 'right'; inRow: boolean }>({ side: 'left', inRow: false });
+const SIDEBAR_LEFT = { side: 'left', inRow: true } as const;
+const SIDEBAR_RIGHT = { side: 'right', inRow: true } as const;
 
 // The reverse direction of the context above: AppShell.Sidebar's own
 // <aside> has always sized itself independently of whatever it contains
@@ -35,7 +33,7 @@ const SidebarPositionContext = createContext<'left' | 'right'>('left');
 // wants to) tell its own ancestor <AppShell.Sidebar> to resize alongside
 // it; harmless no-op for a consumer that puts something else entirely
 // inside AppShell.Sidebar, or renders <Sidebar> outside of it.
-const SidebarCollapseContext = createContext<{ reportCollapsed: (collapsed: boolean) => void } | undefined>(undefined);
+const SidebarCollapseContext = /* @__PURE__ */ createContext<{ reportCollapsed: (collapsed: boolean) => void } | undefined>(undefined);
 
 /**
  * For a component (typically `<Sidebar>`) that wants its own collapsed/
@@ -77,7 +75,7 @@ export interface AppShellProps extends StyleFreeAttributes<HTMLDivElement> {
    */
   layout?: 'default' | 'sidebar-left' | 'sidebar-right';
   /** Per-instance override for Header/Main/Sidebar padding density. Since AppShell is meant to render once, this mostly exists for consistency with other components — the global Theme Editor control is the more typical way to change this. */
-  overrides?: Partial<AppShellSliceState>;
+  overrides?: AppShellSlicePatch;
 }
 
 /** Props for the `<AppShell.Header>` slot. Renders as a `<header>` with themed padding, background, and a bottom border. */
@@ -101,34 +99,28 @@ export interface AppShellSidebarProps extends StyleFreeAttributes<HTMLDivElement
   paddingMode?: PaddingMode;
 }
 
-/**
- * @manifest Full-viewport root layout frame with Header, Sidebar, and Main slots — the top-level wrapper for an entire app
- * @manifestConstraints Intended to be rendered once, at the root of the component tree
- * @manifestCategory Containers
- * @manifestAntiPatternAvoid Hand-roll a full-viewport app layout frame with header/sidebar/main regions and manual sidebar-collapse state
- * @manifestAntiPatternInstead Use `<AppShell layout="sidebar-left"|"sidebar-right">` + `<AppShell.Sidebar>` — icon-only collapse and the correct divider border side come for free
- */
-export const AppShell: React.FC<AppShellProps> & {
-  Header: React.FC<AppShellHeaderProps>;
-  Main: React.FC<AppShellMainProps>;
-  Sidebar: React.FC<AppShellSidebarProps>;
-} = ({ children, layout = 'default', overrides, ...props }) => {
-  const appShellVars = getSparseVariables(AppShellThemeSlice, overrides ?? {});
+const AppShellRoot: React.FC<AppShellProps> = ({ children, layout = 'default', overrides, ...props }) => {
+  const { vars: appShellVars, groups: overriddenGroups } = useInstanceScopedOverrides(appShellGrouped, overrides);
+  const scoped = (content: ReactNode) => (
+    <InstanceOverrideScope sliceId={appShellGrouped.id} groups={overriddenGroups}>
+      {content}
+    </InstanceOverrideScope>
+  );
   const rootStyle: React.CSSProperties = {
     height: '100vh',
     width: '100vw',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
-    background: 'var(--ai-bg-primary)',
-    color: 'var(--ai-text-primary)',
+    background: 'var(--ai-color-bg)',
+    color: 'var(--ai-color-text)',
     ...appShellVars,
   };
 
   if (layout === 'default') {
     return (
       <div {...props} style={rootStyle}>
-        {children}
+        {scoped(children)}
       </div>
     );
   }
@@ -139,32 +131,37 @@ export const AppShell: React.FC<AppShellProps> & {
 
   return (
     <div {...props} style={rootStyle}>
-      {headerChild}
-      <SidebarPositionContext.Provider value={layout === 'sidebar-left' ? 'left' : 'right'}>
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: layout === 'sidebar-left' ? 'row' : 'row-reverse',
-            flex: '1 1 0px',
-            minHeight: 0,
-            overflow: 'hidden',
-          }}
-        >
-          {bodyChildren}
-        </div>
-      </SidebarPositionContext.Provider>
+      {scoped(<>
+        {headerChild}
+        <SidebarPositionContext.Provider value={layout === 'sidebar-left' ? SIDEBAR_LEFT : SIDEBAR_RIGHT}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'row',
+              flex: '1 1 0px',
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
+            {bodyChildren}
+          </div>
+        </SidebarPositionContext.Provider>
+      </>)}
     </div>
   );
 };
 
-AppShell.Header = ({ children, paddingMode, ...props }) => {
+const AppShellHeader: React.FC<AppShellHeaderProps> = ({ children, paddingMode, ...props }) => {
+  // Surface mode: the header takes a level (its content sees the next) and drops its bottom rule.
+  const surface = useSurfaceContainer();
   return (
     <header
       {...props}
+      {...surface.attrs}
       style={{
-        padding: paddingMode ? resolvePadding(paddingMode, 'lg') : 'var(--ai-appshell-header-padding, 0.75rem 1.5rem)',
-        background: 'var(--ai-bg-surface)',
-        borderBottom: '0.0625rem solid var(--ai-border)',
+        padding: paddingMode ? resolvePadding(paddingMode, 'lg') : 'var(--ai-appshell-header-padding)',
+        background: surface.background ?? 'var(--ai-color-surface)',
+        borderBottom: `${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -183,21 +180,23 @@ AppShell.Header = ({ children, paddingMode, ...props }) => {
         flexShrink: 0,
       }}
     >
-      {children}
+      {surface.wrap(children)}
     </header>
   );
 };
 
-AppShell.Main = ({ children, paddingMode, ...props }) => {
+const AppShellMain: React.FC<AppShellMainProps> = ({ children, paddingMode, ...props }) => {
   return (
     <main
       {...props}
       style={{
         flex: '1 1 0px',
         width: '100%',
+        // border-box, so width: 100% plus the padding does not overflow the viewport.
+        boxSizing: 'border-box',
         minHeight: 0,
         overflow: 'hidden',
-        padding: paddingMode ? resolvePadding(paddingMode, 'lg') : 'var(--ai-appshell-main-padding, 1rem)',
+        padding: paddingMode ? resolvePadding(paddingMode, 'lg') : 'var(--ai-appshell-main-padding)',
       }}
     >
       {children}
@@ -205,29 +204,46 @@ AppShell.Main = ({ children, paddingMode, ...props }) => {
   );
 };
 
-AppShell.Sidebar = ({ children, paddingMode, ...props }) => {
-  const position = useContext(SidebarPositionContext);
+const AppShellSidebar: React.FC<AppShellSidebarProps> = ({ children, paddingMode, ...props }) => {
+  const { side: position, inRow } = useContext(SidebarPositionContext);
   const [collapsed, setCollapsed] = React.useState(false);
   const contextValue = React.useMemo(() => ({ reportCollapsed: setCollapsed }), []);
+  // Surface mode: the sidebar takes a level (its content sees the next) and drops its divider.
+  const surface = useSurfaceContainer();
+  const dividerWidth = surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin';
+  // A part (surface mode, theme padding): a container directly inside takes the sidebar's inset, see insetFirstPaint.ts.
+  const part = surface.level !== null && !paddingMode;
+  // Horizontal padding drops to 0 while collapsed, regardless of paddingMode (see below).
+  const own = collapsed
+    ? { block: '1rem', inline: '0' }
+    : paddingMode
+      ? resolveLgPaddingSides(paddingMode)
+      : { block: 'var(--ai-appshell-sidebar-padding-block)', inline: 'var(--ai-appshell-sidebar-inset)' };
 
   return (
     <aside
       {...props}
+      {...surface.attrs}
+      {...insetPartAttrs(part)}
       style={{
         flexShrink: 0,
-        width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : 'var(--ai-appshell-sidebar-width, 16rem)',
-        // Same transition value as Sidebar's own inner rail (Sidebar.tsx)
-        // -- both widths need to animate in lockstep, or the rail visibly
-        // outruns (or lags) the aside's own edge during the collapse. The
-        // var alone, not `width ${var}` -- see Sidebar.tsx's own comment
-        // on why prepending a property name in front of
-        // --ai-transition-normal produces invalid, silently-dropped CSS.
-        transition: 'var(--ai-transition-normal, all 0.2s cubic-bezier(0.4, 0, 0.2, 1))',
+        order: inRow ? (position === 'left' ? -1 : 1) : undefined,
+        // The aside is content-box: when the gate zeroes the inline padding, `--ai-surface-gain` (the inset) adds it
+        // back to the width, so the aside and Main do not move.
+        width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : part ? 'calc(var(--ai-appshell-sidebar-width) + 2 * var(--ai-surface-gain, 0px))' : 'var(--ai-appshell-sidebar-width)',
+        // Same timing as Sidebar's own inner rail (Sidebar.tsx) -- both
+        // widths need to animate in lockstep, or the rail visibly outruns
+        // (or lags) the aside's own edge during the collapse. Collapsing
+        // changes the width and the horizontal padding, so those two are
+        // the properties named.
+        transitionProperty: 'width, padding',
+        transitionDuration: 'var(--ai-duration-normal)',
+        transitionTimingFunction: 'var(--ai-easing)',
         overflowX: 'hidden',
         overflowY: 'auto',
-        background: 'var(--ai-bg-surface)',
-        borderRight: position === 'left' ? '0.0625rem solid var(--ai-border)' : undefined,
-        borderLeft: position === 'right' ? '0.0625rem solid var(--ai-border)' : undefined,
+        background: surface.background ?? 'var(--ai-color-surface)',
+        borderRight: position === 'left' ? `${dividerWidth} solid var(--ai-color-border)` : undefined,
+        borderLeft: position === 'right' ? `${dividerWidth} solid var(--ai-color-border)` : undefined,
         // Horizontal padding drops to 0 while collapsed, regardless of
         // paddingMode -- the aside's own content-box width has to equal
         // SIDEBAR_COLLAPSED_WIDTH exactly, matching the fixed collapsed
@@ -238,14 +254,29 @@ AppShell.Sidebar = ({ children, paddingMode, ...props }) => {
         // 'auto' (a barely-there scrollbar was the only sign), a hard
         // right-edge crop on every icon once it became 'hidden' instead
         // (reported directly, from a real screenshot).
-        padding: collapsed ? '1rem 0' : paddingMode ? resolvePadding(paddingMode, 'lg') : 'var(--ai-appshell-sidebar-padding, 1rem 0.75rem)',
+        ...insetPartPadding(part, own, collapsed ? '0px' : own.inline),
       }}
     >
-      <SidebarCollapseContext.Provider value={contextValue}>{children}</SidebarCollapseContext.Provider>
+      <SidebarCollapseContext.Provider value={contextValue}>{surface.wrap(part ? <OfferInset>{children}</OfferInset> : children)}</SidebarCollapseContext.Provider>
     </aside>
   );
 };
 
-AppShell.Header.displayName = 'AppShell.Header';
-AppShell.Main.displayName = 'AppShell.Main';
-AppShell.Sidebar.displayName = 'AppShell.Sidebar';
+/**
+ * @manifest Full-viewport root layout frame with Header, Sidebar, and Main slots — the top-level wrapper for an entire app
+ * @manifestConstraints Intended to be rendered once, at the root of the component tree
+ * @manifestCategory Containers
+ * @manifestAntiPatternAvoid Hand-roll a full-viewport app layout frame with header/sidebar/main regions and manual sidebar-collapse state
+ * @manifestAntiPatternInstead Use `<AppShell layout="sidebar-left"|"sidebar-right">` + `<AppShell.Sidebar>` — icon-only collapse and the correct divider border side come for free
+ * @manifestAntiPatternDetect Grep for a full-viewport wrapper (`100vh`, `100dvh`, `position: fixed` on a root layout) containing a `<header>`, `<nav>` or `<aside>` plus a boolean for sidebar collapse; read each match
+ */
+export const AppShell: React.FC<AppShellProps> & {
+  Header: React.FC<AppShellHeaderProps>;
+  Main: React.FC<AppShellMainProps>;
+  Sidebar: React.FC<AppShellSidebarProps>;
+} = /* @__PURE__ */ Object.assign(AppShellRoot, {
+  Header: /* @__PURE__ */ Object.assign(AppShellHeader, { displayName: 'AppShell.Header' }),
+  Main: /* @__PURE__ */ Object.assign(AppShellMain, { displayName: 'AppShell.Main' }),
+  Sidebar: /* @__PURE__ */ Object.assign(AppShellSidebar, { displayName: 'AppShell.Sidebar' }),
+  displayName: 'AppShell',
+});

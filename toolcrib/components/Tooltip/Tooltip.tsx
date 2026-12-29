@@ -4,13 +4,50 @@
 // implementation (same export, props, events and forwardRef). Portal container,
 // stacked z-index, CSP nonce, enter/exit keyframes and the arrow come from the
 // shared overlay layer (../Overlay/baseui/overlayLayer).
-import React, { useId, useState, type HTMLAttributes, type ReactNode, type ReactElement } from 'react';
+import React, { useId, useState,type HTMLAttributes, type ReactNode, type ReactElement } from 'react';
 import { type StyleFree } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { aiBus } from '../../eventBus/eventBus';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { TooltipThemeSlice, type TooltipSliceState } from './TooltipSlice';
-import { ANCHORED_POP, OVERLAY_ARROW_CLASS, OverlayCSP, useOverlayAnimations, useOverlayArrowStyles, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { ComponentSheet } from '../../theme/styleWriter';
+import { mergeDescribedBy } from '../shared/mergeDescribedBy';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { type SubthemeName } from '../../theme/subtheme';
+import { tooltipGrouped, type TooltipSlicePatch } from './TooltipSlice';
+import { ANCHORED_POP, OVERLAY_ARROW_CLASS, OverlayAnimationSheet, OverlayArrowSheet, OverlayCSP, useAnchoredBoundary, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+
+// #739: inside a <TooltipGroup>, a tooltip that opens (or closes) while the
+// group is warm carries [data-instant], and skips its pop animation, so
+// sweeping across a toolbar doesn't replay it on every button. The doubled
+// class outranks the [data-open]/[data-closed] animation rules whatever
+// order the two style tags land in.
+const INSTANT_CSS = `.ai-tooltip-content.ai-tooltip-content[data-instant] { animation: none; }`;
+
+/** Props for `<TooltipGroup>`. */
+export interface TooltipGroupProps {
+  children: ReactNode;
+  /**
+   * How long (ms) the group stays warm after its last tooltip closes; within
+   * that window, the next tooltip in the group opens with no delay.
+   * @default 400
+   */
+  timeout?: number;
+}
+
+/**
+ * Groups adjacent tooltips: the first one in the group opens after its own
+ * `delayDuration`, and once one has opened, its neighbours open instantly
+ * and without the pop animation. `<Toolbar>` already groups its children;
+ * use this for any other cluster of tooltip triggers. Outside a group, each
+ * Tooltip keeps its own delay.
+ * @manifest Groups adjacent tooltips so that once one is open, its neighbours open instantly with no re-run delay or animation
+ * @manifestCategory Overlays
+ * @manifestChildren Tooltip
+ */
+export const TooltipGroup: React.FC<TooltipGroupProps> = ({ children, timeout = 400 }) => (
+  <BaseTooltip.Provider timeout={timeout}>{children}</BaseTooltip.Provider>
+);
 
 /**
  * Props for the `<Tooltip>` hover/focus information overlay.
@@ -53,14 +90,14 @@ export interface TooltipProps extends Omit<StyleFree<HTMLAttributes<HTMLElement>
    */
   delayDuration?: number;
   /** Per-instance overrides for theme (dark/light/accent) and size. */
-  overrides?: Partial<TooltipSliceState>;
+  overrides?: TooltipSlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
  * @manifest Hover/focus tooltip wrapping a child trigger element
  * @manifestCategory Overlays
  */
-export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(({
+export const Tooltip = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLElement, TooltipProps>(({
   id,
   content,
   children,
@@ -71,12 +108,9 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(({
   'aria-describedby': consumerDescribedBy,
   ...triggerProps
 }, ref) => {
-  const { vars } = useSliceOverrides(TooltipThemeSlice, overrides);
+  const { vars, groups } = useInstanceScopedOverrides(tooltipGrouped, overrides);
   const { container, zIndex } = useOverlayLayer('TOOLTIP');
-  useOverlayArrowStyles();
-  useOverlayAnimations('toolcrib-tooltip-animations-baseui', [
-    { className: 'ai-tooltip-content', ...ANCHORED_POP, timing: 'var(--ai-transition-duration-fast, 120ms) var(--ai-transition-easing, ease)' },
-  ]);
+  const boundary = useAnchoredBoundary();
   const [isOpen, setIsOpen] = useState(false);
   const popupId = useId();
 
@@ -89,13 +123,29 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(({
   // docs treat a tooltip as visual-only). This adds the description, so a
   // screen reader announces the tooltip text as the trigger's description.
   // The description only points at the popup while it's
-  // mounted, and a consumer's own aria-describedby is kept alongside it.
-  const describedBy = [consumerDescribedBy, isOpen ? popupId : undefined].filter(Boolean).join(' ') || undefined;
+  // mounted, and a consumer's own aria-describedby is kept alongside it --
+  // including one on the child itself (a form control's error id): Base UI
+  // merges the child's props last, so left alone it would replace ours (#852).
+  const childDescribedBy = React.isValidElement<{ 'aria-describedby'?: string }>(children)
+    ? children.props['aria-describedby']
+    : undefined;
+  const describedBy = mergeDescribedBy(consumerDescribedBy, childDescribedBy, isOpen ? popupId : undefined);
+  // The child's value wins the merge, so give it the joined list to win with.
+  const trigger = childDescribedBy
+    ? React.cloneElement(children as React.ReactElement<{ 'aria-describedby'?: string }>, { 'aria-describedby': describedBy })
+    : children;
 
   return (
     <OverlayCSP>
-      {/* No Provider: each Tooltip keeps its own delay, with no
-          skip-delay grouping between neighbours.
+      <OverlayArrowSheet />
+      <OverlayAnimationSheet
+        styleId="toolcrib-tooltip-animations-baseui"
+        parts={[{ className: 'ai-tooltip-content', ...ANCHORED_POP, timing: 'var(--ai-duration-fast) var(--ai-easing)' }]}
+      />
+      <ComponentSheet id="toolcrib-tooltip-instant" css={INSTANT_CSS} />
+      {/* No Provider of its own: grouping is opt-in through an enclosing
+          <TooltipGroup> (or <Toolbar>); outside one, each Tooltip keeps its
+          own delay. delayDuration still sets the first open in a group.
           disableHoverablePopup: the bubble is pointer-events: none anyway. */}
       <BaseTooltip.Root onOpenChange={handleOpenChange} disableHoverablePopup>
         {/* The child is the trigger (render), with no wrapper of its own, so a
@@ -103,9 +153,10 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(({
             corner squaring both reach it. Base UI merges the forwarded
             props' handlers with its own, and closes the tooltip on click
             (closeOnClick, on by default). */}
-        <BaseTooltip.Trigger {...triggerProps} aria-describedby={describedBy} ref={ref as React.Ref<HTMLButtonElement>} render={children} delay={delayDuration} closeDelay={0} />
+        <BaseTooltip.Trigger {...triggerProps} aria-describedby={describedBy} ref={ref as React.Ref<HTMLButtonElement>} render={trigger} delay={delayDuration} closeDelay={0} />
         <BaseTooltip.Portal container={container}>
-          <BaseTooltip.Positioner side={side} align={align} sideOffset={5} style={{ zIndex }}>
+        <PortalBoundary instance={{ subtheme: overrides?.subtheme }}>
+          <BaseTooltip.Positioner {...boundary} side={side} align={align} sideOffset={5} style={{ zIndex }}>
             <BaseTooltip.Popup
               id={popupId}
               role="tooltip"
@@ -114,31 +165,33 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(({
                 // Plain layout constant, like Modal's maxWidth: 90vw -- a long
                 // content string wraps instead of running on as one line.
                 maxWidth: '20rem',
-                padding: 'var(--ai-tooltip-padding, 0.375rem 0.75rem)',
-                fontSize: 'var(--ai-tooltip-font-size, 0.75rem)',
+                padding: 'var(--ai-tooltip-padding)',
+                fontSize: 'var(--ai-tooltip-font-size)',
                 fontWeight: 'var(--ai-font-weight-semibold, 600)',
-                borderRadius: 'var(--ai-tooltip-border-radius, var(--ai-radius-md, 0.375rem))',
-                background: 'var(--ai-tooltip-bg, var(--ai-text-primary, #111827))',
-                color: 'var(--ai-tooltip-color, var(--ai-bg-surface, #ffffff))',
-                boxShadow: 'var(--ai-shadow-sm, 0 0.25rem 0.75rem rgba(0,0,0,0.15))',
+                ...cornerRadius('var(--ai-tooltip-border-radius)'),
+                background: 'var(--ai-tooltip-bg)',
+                color: 'var(--ai-tooltip-color)',
+                boxShadow: 'var(--ai-shadow-sm)',
                 userSelect: 'none',
                 pointerEvents: 'none',
                 // Not paint containment: it would clip the arrow (see
-                // useOverlayArrowStyles).
+                // OverlayArrowSheet).
                 contain: 'layout style',
                 ...vars,
               }}
             >
-              {content}
+              <InstanceOverrideScope sliceId={tooltipGrouped.id} groups={groups}>
+                {content}
+              </InstanceOverrideScope>
               <BaseTooltip.Arrow
                 className={OVERLAY_ARROW_CLASS}
-                style={{ ['--ai-arrow-bg' as string]: 'var(--ai-tooltip-bg, var(--ai-text-primary, #111827))' }}
+                style={{ ['--ai-arrow-bg' as string]: 'var(--ai-tooltip-bg)' }}
               />
             </BaseTooltip.Popup>
           </BaseTooltip.Positioner>
+        </PortalBoundary>
         </BaseTooltip.Portal>
       </BaseTooltip.Root>
     </OverlayCSP>
   );
-});
-Tooltip.displayName = 'Tooltip';
+}), { displayName: 'Tooltip' });

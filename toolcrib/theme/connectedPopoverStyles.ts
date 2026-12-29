@@ -3,6 +3,7 @@
 import React, { type ReactElement, type ReactNode, type RefObject, cloneElement, isValidElement, useEffect, useState } from 'react';
 import { type SquareCornerOption, resolveSquareCorners } from '../components/Card/Card';
 import { useMutationObserver } from '../observer/useMutationObserver';
+import { readCorners, splitCorners } from './ruleReads';
 
 /** @barrelExport */
 export type PopoverSide = 'top' | 'right' | 'bottom' | 'left';
@@ -106,9 +107,11 @@ export interface CornerSquaringResult {
  * *actual* side, not the merely-requested one — squaring the corner for
  * "bottom" while the popup silently flipped to "top" squares the wrong edge
  * entirely, reported directly via a real screenshot of exactly that.
- * Falls back to `requestedSide` before the content has mounted/measured
- * (or while closed), so a caller can use the return value unconditionally
- * without an extra null check.
+ * Falls back to `requestedSide` before the content has mounted/measured,
+ * so a caller can use the return value unconditionally without an extra
+ * null check. Closing keeps the last side: the popup is still on screen for
+ * its exit animation and must not change shape. Each opening starts from
+ * `requestedSide` again.
  */
 export function useActualPopoverSide(
   contentRef: RefObject<HTMLElement | null>,
@@ -117,22 +120,21 @@ export function useActualPopoverSide(
 ): PopoverSide {
   const [actualSide, setActualSide] = useState<PopoverSide>(requestedSide);
 
-  // Adjusted during render, not via a useEffect, for the "closed" case --
-  // resets actualSide back to whatever's currently requested whenever
-  // isOpen/requestedSide change while closed, avoiding an extra
-  // render-then-effect-then-rerender cascade for what's really just a
-  // "sync state to a prop" concern. The *open* case below still
-  // genuinely needs an effect (subscribing to the popup's own data-side
-  // attribute via MutationObserver, a real external system) -- its own
-  // setActualSide calls all happen inside that subscription's callback
-  // (readSide, invoked from a MutationObserver/rAF callback), not
-  // synchronously in the effect body, which is the sanctioned "call
-  // setState in a callback when external state changes" shape.
-  const closedResyncKey = `${isOpen}|${requestedSide}`;
-  const [prevClosedResyncKey, setPrevClosedResyncKey] = useState(closedResyncKey);
-  if (closedResyncKey !== prevClosedResyncKey) {
-    setPrevClosedResyncKey(closedResyncKey);
-    if (!isOpen) setActualSide(requestedSide);
+  // Adjusted during render, not via a useEffect, at each opening --
+  // resets actualSide back to whatever's currently requested when isOpen
+  // turns true, avoiding an extra render-then-effect-then-rerender cascade
+  // for what's really just a "sync state to a prop" concern. Reading the
+  // popup's actual side below still genuinely needs an effect (subscribing
+  // to the popup's own data-side attribute via MutationObserver, a real
+  // external system) -- its own setActualSide calls all happen inside that
+  // subscription's callback (readSide, invoked from a MutationObserver/rAF
+  // callback), not synchronously in the effect body, which is the
+  // sanctioned "call setState in a callback when external state changes"
+  // shape.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setActualSide(requestedSide);
   }
 
   // Reads whatever `data-side` value already exists the moment the ref
@@ -221,7 +223,7 @@ export function computeCornerSquaring(
   side: PopoverSide,
   align: PopoverAlign,
   isOpen: boolean,
-  radius: string = 'var(--ai-radius-lg, 0.5rem)'
+  radius: string = 'var(--ai-radius-lg)'
 ): CornerSquaringResult {
   const popupCorners: Corner[] = align === 'stretch' ? STRETCH_POPUP_CORNERS[side] : [POPUP_CORNER[`${side}-${align}`]].filter((c): c is Corner => Boolean(c));
   const triggerCorners: Corner[] = align === 'stretch' ? STRETCH_TRIGGER_CORNERS[side] : [TRIGGER_CORNER[`${side}-${align}`]].filter((c): c is Corner => Boolean(c));
@@ -301,12 +303,26 @@ function mergeSquareCorners(a?: SquareCornerOption, b?: SquareCornerOption): Squ
   return corners.length > 0 ? corners : 'none';
 }
 
+// The style of an element a popup attaches to: its connecting corners are 0
+// while open, and a closed popup changes no corner (#1303). A `borderRadius`
+// shorthand is split into its four longhands in both states, so that opening
+// and closing never leaves React removing a longhand from over a shorthand,
+// which would lose that corner.
+function styleWithConnectingCorners(own: React.CSSProperties, squaring: CornerSquaringResult): React.CSSProperties {
+  const style = splitCorners(own) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(squaring.triggerCornerStyle)) {
+    if (value === 0) style[key] = 0;
+  }
+  return style as React.CSSProperties;
+}
+
 /**
  * Applies a `CornerSquaringResult`'s trigger-side corner to an arbitrary
  * `trigger` element: a toolcrib-native component (anything not a bare
  * `"div"`/`"button"`/etc. string element type) gets `squareCorners` cloned
  * in as a typed prop it already understands; a plain DOM element gets a
- * direct `style` patch instead, since it has no such prop to consult. Same
+ * direct `style` patch instead, since it has no such prop to consult (only
+ * an open popup changes its corners; closed, it keeps its own). Same
  * dispatch `Popup` already used, extracted so `DropdownMenu` doesn't have
  * to duplicate it to get the same trigger-squaring `Popup` has.
  *
@@ -328,12 +344,12 @@ export function renderTriggerWithCornerSquaring(
   return isToolcribComponent
     ? cloneElement(element, { squareCorners: mergeSquareCorners(squaring.triggerSquareCorners, uiGroupSquareCorners) })
     : cloneElement(element, {
-        style: {
-          ...(element.props as any).style,
-          ...squaring.triggerCornerStyle,
+        // The sheet's `[data-ai-connected]` rule animates the corners.
+        'data-ai-connected': '',
+        style: readCorners({
+          ...styleWithConnectingCorners((element.props as any).style ?? {}, squaring),
           ...resolveSquareCorners(uiGroupSquareCorners),
-          transition: 'border-radius 0.15s ease',
-        },
+        }),
       });
 }
 
@@ -374,11 +390,10 @@ export function renderTriggerWithCornerSquaring(
 export function renderAnchorWithCornerSquaring(anchor: ReactNode, squaring: CornerSquaringResult): ReactNode {
   if (!isValidElement(anchor)) return anchor;
   const element = anchor as ReactElement<any>;
+  // Closed, the anchor keeps its own corners, including one a field's
+  // `<UIGroup>` or `squareCorners` shape has already squared.
   return cloneElement(element, {
-    style: {
-      ...(element.props as any).style,
-      ...squaring.triggerCornerStyle,
-      transition: 'border-radius 0.15s ease',
-    },
+    'data-ai-connected': '',
+    style: readCorners(styleWithConnectingCorners((element.props as any).style ?? {}, squaring)),
   });
 }

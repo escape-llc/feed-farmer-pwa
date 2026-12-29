@@ -1,21 +1,29 @@
 'use client';
 
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { aiBus } from '../../eventBus/eventBus';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSeparation } from '../../theme/SurfaceContext';
 import { FieldContext } from './FieldContext';
-import { SliderThemeSlice, type SliderSliceState } from './SliderSlice';
-import { sliderRootStyle, sliderControlStyle, SLIDER_TRACK_STYLE, SLIDER_RANGE_STYLE, sliderThumbStyle } from './sliderStyles';
+import { useOptionalFormContext } from './FormContext';
+import { useFieldInvalid } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
+import { sliderGrouped, type SliderSlicePatch } from './SliderSlice';
+import { sliderRootStyle, sliderControlStyle, sliderTrackStyle, sliderRangeStyle, sliderThumbStyle, type SliderOrientation } from './sliderStyles';
+
+// The `orientation` prop's type, public through this file's barrel export
+// (sliderStyles.ts itself stays internal).
+export type { SliderOrientation };
 
 /**
  * Props for the `<Slider>` range input control.
  *
  * Emits `slider:changed` events on the event bus.
  */
-export interface SliderProps {
+export interface SliderProps extends DataAttributes {
   /** Element id for the thumb. Auto-derived from `name` (or the inherited `<FormField>` name) if omitted. Inside a `<FormField label>`, the thumb's accessible name comes from that label via `aria-labelledby`. */
   id?: string;
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. Used in event bus payloads. */
@@ -60,20 +68,38 @@ export interface SliderProps {
    * case, the same way it does for `Input`/`Select`/`Combobox`.
    */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
   /** Id of the element that names this control. Used instead of the inherited `<FormField>` label when set. */
   'aria-labelledby'?: string;
-  /** Per-instance overrides for track height and thumb size. */
-  overrides?: Partial<SliderSliceState>;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
+  /**
+   * Direction of travel. A vertical slider fills the height of its container
+   * (give the parent a height) and is 1.25rem wide; arrow keys follow the
+   * orientation. @default 'horizontal'
+   */
+  orientation?: SliderOrientation;
+  /**
+   * Sets the thumb's spoken value (`aria-valuetext`) from its numeric value, for
+   * when the number alone isn't what a screen reader should say, e.g. a unit:
+   * `(v) => `${v}ms``. Without it the thumb announces the plain number.
+   */
+  getAriaValueText?: (value: number) => string;
+  /** Per-instance overrides for track height, thumb size and shape, and detent ticks. */
+  overrides?: SliderSlicePatch;
 }
 
 /**
  * @manifest Range input control built on Base UI Slider
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
 export const Slider: React.FC<SliderProps> = ({
   id,
   name: propName,
-  value,
+  value: externalValue,
   defaultValue = 50,
   min = 0,
   max = 100,
@@ -82,12 +108,33 @@ export const Slider: React.FC<SliderProps> = ({
   disabled: disabledProp = false,
   commitOnRelease = false,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
   'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  orientation = 'horizontal',
+  getAriaValueText,
   overrides,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const name = propName || fieldCtx.name || '';
+  const isError = useFieldInvalid(name, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
+  // Inside a Form the field's value is the controlled value, like every
+  // other Form control: registered on mount, written on change (#880's
+  // contract, src/__tests__/formControlContract.test.tsx).
+  const formContext = useOptionalFormContext();
+  const registerField = formContext?.registerField;
+  const isFormBound = !!(name && formContext);
+  useEffect(() => {
+    if (name && registerField) registerField(name, defaultValue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a seed is read once, like any default
+  }, [name, registerField]);
+  const formValue = isFormBound ? (formContext!.values[name] as number | undefined) : undefined;
+  // Before the seed commits, formValue is undefined and the local buffer
+  // (seeded from defaultValue) renders instead.
+  const value = externalValue !== undefined ? externalValue : isFormBound ? formValue : undefined;
   const effectiveId = id ?? (name || undefined);
   // A local buffer, not just `value ?? defaultValue` read directly, is
   // what lets the thumb keep tracking the pointer smoothly during a drag
@@ -124,16 +171,21 @@ export const Slider: React.FC<SliderProps> = ({
   // correctly on every tick (reported directly: "messages indicate the
   // value is changing" but nothing on screen does).
   const currentVal = commitOnRelease ? localValue : (value !== undefined ? value : localValue);
-  const sliderVars = getSparseVariables(SliderThemeSlice, overrides ?? {});
-  useInjectInteractionStyles();
+  const { vars: sliderVars } = useInstanceScopedOverrides(sliderGrouped, overrides);
+  const separation = useSeparation();
 
   const commitValue = (newVal: number) => {
+    if (isFormBound) {
+      formContext!.setFieldValue(name, newVal);
+      formContext!.setFieldTouched(name, true);
+    }
     if (onChange) onChange(newVal);
     aiBus.emit('slider:changed', { name, value: newVal });
   };
 
   return (
     <BaseSlider.Root
+      {...pickDataAttributes(rest)}
       value={currentVal}
       onValueChange={(val) => {
         // Always kept in sync, live, regardless of commitOnRelease -- it's
@@ -148,12 +200,13 @@ export const Slider: React.FC<SliderProps> = ({
       min={min}
       max={max}
       step={step}
+      orientation={orientation}
       disabled={disabled}
-      style={sliderRootStyle(disabled, sliderVars)}
+      style={sliderRootStyle(disabled, sliderVars, orientation)}
     >
-      <BaseSlider.Control style={sliderControlStyle(disabled)}>
-        <BaseSlider.Track style={SLIDER_TRACK_STYLE}>
-          <BaseSlider.Indicator style={SLIDER_RANGE_STYLE} />
+      <BaseSlider.Control style={sliderControlStyle(disabled, orientation)}>
+        <BaseSlider.Track style={sliderTrackStyle(isError, orientation, step > 0 ? (max - min) / step : undefined, separation)}>
+          <BaseSlider.Indicator style={sliderRangeStyle(orientation)} />
           {/* The thumb wraps a real <input type="range">, which carries the
               name. Base UI generates that input's id, so a FormField's
               <label htmlFor> can't target it; the label names it through
@@ -162,8 +215,23 @@ export const Slider: React.FC<SliderProps> = ({
             id={effectiveId}
             aria-label={ariaLabel}
             aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? fieldCtx.labelId)}
+            aria-invalid={isError || undefined}
+            // The range input only carries native min/max, and Base UI sends
+            // aria-* props to the thumb wrapper, not the input; state the range
+            // in ARIA on the input itself (the element with role slider).
+            inputRef={(el) => {
+              el?.setAttribute('aria-valuemin', String(min));
+              el?.setAttribute('aria-valuemax', String(max));
+            }}
+            // Points at the FormField error it's invalid for, like every other
+            // control; spread in only when set (an explicit undefined would
+            // override anything Base UI sets itself).
+            {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+            // Base UI's thumb prop is (formattedValue, value, index); only
+            // the numeric value is exposed. Spread only when set.
+            {...(getAriaValueText ? { getAriaValueText: (_formatted: string, v: number) => getAriaValueText(v) } : {})}
             className="ai-focus-ring"
-            style={sliderThumbStyle(disabled)}
+            style={sliderThumbStyle(disabled, orientation)}
           />
         </BaseSlider.Track>
       </BaseSlider.Control>

@@ -2,10 +2,12 @@
 
 import React, { type ReactNode, useState, useRef, useMemo, type KeyboardEvent } from 'react';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { useStableId } from '../shared/useStableId';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { DeferredContent } from '../Layout/DeferredContent';
-import { TreeThemeSlice, type TreeSliceState } from './TreeSlice';
+import { treeGrouped, type TreeSlicePatch } from './TreeSlice';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 
 /** Data shape for each node in a data-driven `<Tree>`. */
@@ -49,7 +51,7 @@ function nodeText(label: ReactNode): string {
   return '';
 }
 
-export interface TreeProps {
+export interface TreeProps extends DataAttributes {
   /** Unique identifier for `tree:expanded`/`tree:collapsed` event bus payloads. Auto-generated if omitted. */
   id?: string;
   /** Root-level nodes. */
@@ -67,7 +69,11 @@ export interface TreeProps {
   /** Called whenever selection changes, whether controlled or uncontrolled. */
   onSelectChange?: (id: string | undefined) => void;
   /** Per-instance overrides for indent and row spacing. */
-  overrides?: Partial<TreeSliceState>;
+  overrides?: TreeSlicePatch;
+  /** Accessible name of the tree. Give each tree on a page its own. @default the locale's `tree.treeLabel` ("Tree") */
+  'aria-label'?: string;
+  /** Id of an element that names the tree; wins over `aria-label`. */
+  'aria-labelledby'?: string;
 }
 
 /**
@@ -76,6 +82,7 @@ export interface TreeProps {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Hand-roll a nested list's expand/collapse with `useState` per node, or a custom keydown handler for arrow-key navigation
  * @manifestAntiPatternInstead Use `<Tree>` — full WAI-ARIA Treeview keyboard nav (arrows, Home/End, type-ahead) and `aria-expanded`/`aria-level`/`aria-selected` come for free
+ * @manifestAntiPatternDetect Grep for recursive list rendering with an `expanded` flag per node, and for `ArrowDown`/`ArrowRight` in a keydown handler; read each match
  */
 export const Tree: React.FC<TreeProps> = ({
   id: propId,
@@ -87,9 +94,12 @@ export const Tree: React.FC<TreeProps> = ({
   defaultSelectedId,
   onSelectChange,
   overrides,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  ...rest
 }) => {
   const id = useStableId(propId, 'tree');
-  const { vars } = useSliceOverrides(TreeThemeSlice, overrides);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(treeGrouped, overrides);
   const strings = useLocaleStrings().tree;
 
   const [internalExpanded, setInternalExpanded] = useState<Set<string>>(() => new Set(defaultExpandedIds ?? []));
@@ -189,6 +199,8 @@ export const Tree: React.FC<TreeProps> = ({
         selectItem(node.item.id);
         break;
       default:
+        // A modifier combo is a browser/OS shortcut, not a typed character.
+        if (e.ctrlKey || e.metaKey || e.altKey) break;
         if (e.key.length === 1 && /\S/.test(e.key)) {
           const buffer = typeAheadRef.current;
           buffer.query += e.key.toLowerCase();
@@ -197,8 +209,11 @@ export const Tree: React.FC<TreeProps> = ({
             buffer.query = '';
           }, 500);
 
+          // APG: one character searches from the item after the focused one;
+          // a longer query starts at the focused item so a refinement stays put.
           const n = flatVisible.length;
-          for (let offset = 1; offset <= n; offset++) {
+          const start = buffer.query.length === 1 ? 1 : 0;
+          for (let offset = start; offset < start + n; offset++) {
             const candidateIndex = (index + offset) % n;
             if (nodeText(flatVisible[candidateIndex].item.label).toLowerCase().startsWith(buffer.query)) {
               focusIndex(candidateIndex);
@@ -209,13 +224,19 @@ export const Tree: React.FC<TreeProps> = ({
     }
   };
 
+  // The row holding the single Tab stop. focusedId can name a row that is no
+  // longer visible (its parent was collapsed by a chevron click or a
+  // controlled expandedIds change); with no match every treeitem would be
+  // tabIndex -1 and the whole tree would drop out of the Tab order.
+  const rovingId = flatVisible.some(n => n.item.id === focusedId) ? focusedId : flatVisible[0]?.item.id;
+
   return (
-    <div role="tree" aria-label={strings.treeLabel} style={{ display: 'flex', flexDirection: 'column', ...vars }}>
+    <div {...pickDataAttributes(rest)} role="tree" aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? strings.treeLabel)} aria-labelledby={ariaLabelledBy} style={{ display: 'flex', flexDirection: 'column', ...vars }}>
       {flatVisible.map((node, index) => {
         const hasChildren = !!node.item.children?.length;
         const isExpanded = expandedSet.has(node.item.id);
         const isSelected = selected === node.item.id;
-        const isFocused = (focusedId ?? flatVisible[0]?.item.id) === node.item.id;
+        const isFocused = rovingId === node.item.id;
 
         return (
           <DeferredContent key={node.item.id} estimatedHeight={32}>
@@ -244,19 +265,20 @@ export const Tree: React.FC<TreeProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.375rem',
-                marginLeft: `calc(var(--ai-tree-indent, 1.25rem) * ${node.level})`,
+                marginLeft: `calc(var(--ai-tree-indent) * ${node.level})`,
                 marginBottom: 'var(--ai-tree-item-gap, 0)',
                 padding: '0.25rem 0.5rem',
-                borderRadius: 'var(--ai-radius-sm, 0.25rem)',
+                ...cornerRadius('var(--ai-radius-sm)'),
                 cursor: node.item.disabled ? 'not-allowed' : 'pointer',
                 opacity: node.item.disabled ? 0.5 : 1,
-                background: isSelected ? 'var(--ai-subtheme-info-bg, rgba(59, 130, 246, 0.1))' : 'transparent',
-                color: 'var(--ai-text-primary, #111827)',
+                background: isSelected ? 'var(--ai-color-info-bg)' : 'transparent',
+                color: 'var(--ai-color-text)',
                 fontSize: '0.875rem',
               }}
             >
               {hasChildren ? (
                 <span
+                  aria-hidden="true"
                   onClick={e => {
                     e.stopPropagation();
                     toggleExpand(node.item.id, !isExpanded);
@@ -266,9 +288,9 @@ export const Tree: React.FC<TreeProps> = ({
                     width: '1rem',
                     flexShrink: 0,
                     justifyContent: 'center',
-                    color: 'var(--ai-text-secondary, #6b7280)',
+                    color: 'var(--ai-color-text-muted)',
                     transform: isExpanded ? 'rotate(90deg)' : 'none',
-                    transition: 'transform var(--ai-transition-duration-fast, 0.15s) var(--ai-transition-easing, ease)',
+                    transition: 'transform var(--ai-duration-fast) var(--ai-easing)',
                   }}
                 >
                   ▶
@@ -276,7 +298,7 @@ export const Tree: React.FC<TreeProps> = ({
               ) : (
                 <span style={{ width: '1rem', flexShrink: 0 }} />
               )}
-              {node.item.label}
+              <InstanceOverrideScope sliceId={treeGrouped.id} groups={overriddenGroups}>{node.item.label}</InstanceOverrideScope>
             </div>
           </DeferredContent>
         );

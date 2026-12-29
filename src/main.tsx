@@ -1,3 +1,4 @@
+'use client';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ToolcribProvider, RouterAdapterProvider } from '#toolcrib';

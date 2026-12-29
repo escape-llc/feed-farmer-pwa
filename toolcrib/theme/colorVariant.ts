@@ -1,4 +1,5 @@
 import { resolveSubtheme, type SubthemeName } from './subtheme';
+import type { ContrastDomainName } from './contrastDomainName';
 
 /**
  * Identity color from the harmony palette — distinct from `SubthemeName`'s
@@ -27,6 +28,13 @@ export interface ResolvedColorVariant {
   background: string;
   border: string;
   color: string;
+  /**
+   * The contrast domain this result's background starts (`<subtheme>-bg`),
+   * set only for soft + subtheme. Solid, outline and soft + variant start
+   * none, so the enclosing domain is kept. The component puts it on the
+   * painting element as `data-ai-domain`.
+   */
+  domain?: ContrastDomainName;
 }
 
 // No precomputed soft-tint/neutral-surface-readable-text pair exists for
@@ -40,8 +48,8 @@ export interface ResolvedColorVariant {
 // directly, same as Button's own pre-existing outline/ghost variants
 // already do for primary/secondary -- not a new tradeoff, just reused.
 const IDENTITY_COLOR_VARS: Record<ColorVariant, { main: string; onMain: string; readable: string }> = {
-  primary: { main: 'var(--ai-color-primary)', onMain: 'var(--ai-color-primary-text)', readable: 'var(--ai-color-primary-readable)' },
-  secondary: { main: 'var(--ai-color-secondary)', onMain: 'var(--ai-color-secondary-text)', readable: 'var(--ai-color-secondary-readable)' },
+  primary: { main: 'var(--ai-color-primary)', onMain: 'var(--ai-color-on-primary)', readable: 'var(--ai-color-primary-readable)' },
+  secondary: { main: 'var(--ai-color-secondary)', onMain: 'var(--ai-color-on-secondary)', readable: 'var(--ai-color-secondary-readable)' },
 };
 
 function applyAppearance(appearance: Appearance, main: string, onMain: string, readable: string, softBackground: string, softBorder: string): ResolvedColorVariant {
@@ -74,11 +82,12 @@ export function resolveColorVariant(options: { variant?: ColorVariant; appearanc
 
   if (subtheme) {
     const colors = resolveSubtheme(subtheme);
-    return applyAppearance(appearance, colors.main, colors.onMain, colors.color, colors.background, colors.border);
+    const resolved = applyAppearance(appearance, colors.main, colors.onMain, colors.color, colors.background, colors.border);
+    return appearance === 'soft' ? { ...resolved, domain: `${subtheme}-bg` } : resolved;
   }
   if (variant) {
     const { main, onMain, readable } = IDENTITY_COLOR_VARS[variant];
-    const softBackground = `color-mix(in srgb, ${main} 12%, var(--ai-bg-surface, #ffffff))`;
+    const softBackground = `color-mix(in srgb, ${main} 12%, var(--ai-color-surface, #ffffff))`;
     const softBorder = `color-mix(in srgb, ${main} 35%, transparent)`;
     // `readable` (--ai-color-primary-readable/-secondary-readable), not the
     // raw `main` hue -- 'soft'/'outline' both put this directly on a

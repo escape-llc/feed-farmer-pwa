@@ -3,7 +3,6 @@
 import React, { type AnchorHTMLAttributes, type CSSProperties } from 'react';
 import { type StyleFree } from '../../theme/safeProps';
 import { useResolvedSubtheme } from '../../theme/useSliceOverrides';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
 import { resolveSubtheme, type SubthemeName } from '../../theme/subtheme';
 import { type ColorVariant } from '../../theme/colorVariant';
 
@@ -33,8 +32,8 @@ const VARIANT_LINK_VARS: Record<ColorVariant, CSSProperties> = {
   // completeness/symmetry with 'secondary' below.
   primary: {},
   secondary: {
-    '--ai-link-color': 'var(--ai-color-secondary-readable)',
-    '--ai-link-visited-color': 'var(--ai-color-primary-readable)',
+    '--ai-color-link': 'var(--ai-color-secondary-readable)',
+    '--ai-color-link-visited': 'var(--ai-color-primary-readable)',
   } as CSSProperties,
 };
 
@@ -43,16 +42,20 @@ const VARIANT_LINK_VARS: Record<ColorVariant, CSSProperties> = {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Hardcode a link's color (or leave it unthemed), or write `<a target="_blank">` without also setting `rel="noopener noreferrer"` (reverse-tabnabbing — the opened page gets `window.opener` and can navigate your tab)
  * @manifestAntiPatternInstead Use `<Link>` — colors itself from `--ai-color-primary-readable`/`-secondary-readable` (hue preserved, contrast-checked) for link/visited state, and supplies the safe `rel` default automatically
+ * @manifestAntiPatternDetect Grep for `target="_blank"` without `rel="noopener noreferrer"` and for `<a` elements with a literal `color`; raw `<a href>` is also covered by lint rule `prefer-toolcrib-component`
  */
-export const Link = React.forwardRef<HTMLAnchorElement, LinkProps>(
+export const Link = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLAnchorElement, LinkProps>(
   ({ variant = 'primary', subtheme: instanceSubtheme, target, rel, children, ...props }, ref) => {
     const subtheme = useResolvedSubtheme(instanceSubtheme);
-    useInjectInteractionStyles();
-
     const subthemeColors = subtheme ? resolveSubtheme(subtheme) : undefined;
-    const colorVars: CSSProperties = subthemeColors
-      ? ({ '--ai-link-color': subthemeColors.color, '--ai-link-visited-color': subthemeColors.color } as CSSProperties)
-      : VARIANT_LINK_VARS[variant];
+    const colorVars: CSSProperties = {
+      ...(subthemeColors
+        ? ({ '--ai-color-link': subthemeColors.color, '--ai-color-link-visited': subthemeColors.color } as CSSProperties)
+        : VARIANT_LINK_VARS[variant]),
+      // Inline, so a reset such as Tailwind preflight (`a { text-decoration: inherit }`)
+      // cannot remove the underline of a link in running text (#1271 C6).
+      textDecorationLine: 'underline',
+    };
 
     // target="_blank" without an explicit rel leaves window.opener reachable
     // from the opened page — a real reverse-tabnabbing risk, not just a
@@ -67,5 +70,4 @@ export const Link = React.forwardRef<HTMLAnchorElement, LinkProps>(
       </a>
     );
   }
-);
-Link.displayName = 'Link';
+), { displayName: 'Link' });

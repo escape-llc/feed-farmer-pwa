@@ -14,19 +14,28 @@ import { Toast as BaseToast } from '@base-ui/react/toast';
 import { type ToastAnchor, type ToastItem, type ToastManagerData, useToast, useToastActions } from './ToastContext';
 import { aiBus } from '../../eventBus/eventBus';
 import { Z_INDEX } from '../../theme/zIndex';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { ComponentSheet } from '../../theme/styleWriter';
+import { cornerRadius, paintBg } from '../../theme/ruleReads';
 import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
 import { resolveColorVariant } from '../../theme/colorVariant';
+import { VIEWPORT_INSET } from '../../theme/viewport';
 import { useLocaleStrings } from '../Locale/LocaleContext';
 import { Spinner } from '../Spinner/Spinner';
 import { VisuallyHidden } from '../Layout/VisuallyHidden';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { useSeparation } from '../../theme/SurfaceContext';
+import { PAINTS_NOTHING, paintedAttrs, paintedBackground, type Painted } from '../../theme/surfaceDomain';
+
+/**
+ * A toast in surface mode is level 2 at every depth. Its edge is kept: the border and accent bar are status
+ * lines, not container edges.
+ */
+const TOAST_LEVEL: Painted = { kind: 'level', level: 2, edge: 'keep' };
 
 const STACK_GAP_PX = 10;
 const ESTIMATED_HEIGHT_PX = 72;
 /** The viewport's own `padding`, on the theme's density scale (a shorthand token, fine for `padding`). */
-const VIEWPORT_PADDING = 'var(--ai-padding-xl, 1rem)';
+const VIEWPORT_PADDING = 'var(--ai-padding-xl)';
 /**
  * Each toast's `top`/`right`/`bottom`/`left` inset: a single-length literal on
  * purpose. `--ai-padding-xl` can resolve to two values ("1rem 1.5rem"), which
@@ -40,10 +49,11 @@ const ITEM_INSET = '1rem';
 // toolcrib's keyframes, keyed on Base UI's attributes.
 // Base UI keeps a closing toast mounted until its
 // running animations finish.
-function injectToastAnimations(targetDocument?: Document, nonce?: string) {
-  injectGlobalStyle(
-    'toolcrib-toast-animations',
-    `
+//
+// The tripled classes on the two transition rules are deliberate: the root is
+// also an `.ai-focus-ring`, whose two-class transition rule ThemeProvider
+// renders, and these have to beat it in whichever order the two sheets load.
+const TOAST_CSS = `
     @keyframes toolcrib-toast-slide-in {
       from { opacity: 0; transform: var(--toast-transform-base, ) translateY(calc(var(--stack-offset, 0px) + 0.5rem)) scale(0.96); }
       to { opacity: 1; transform: var(--toast-transform-base, ) translateY(var(--stack-offset, 0px)) scale(1); }
@@ -53,25 +63,25 @@ function injectToastAnimations(targetDocument?: Document, nonce?: string) {
       to { transform: var(--toast-transform-base, ) translateY(var(--stack-offset, 0px)) translateX(150%); opacity: 0; }
     }
     .ai-toast-root {
-      animation: toolcrib-toast-slide-in var(--ai-transition-duration-normal, 220ms) var(--ai-transition-easing, cubic-bezier(0.4, 0, 0.2, 1));
+      animation: toolcrib-toast-slide-in var(--ai-duration-normal) var(--ai-easing);
       transform: var(--toast-transform-base, ) translateY(var(--stack-offset, 0px));
-      transition: outline-color var(--ai-transition-duration-normal, 0.2s) var(--ai-transition-easing, ease), transform var(--ai-toast-stack-duration, 260ms) var(--ai-transition-easing, cubic-bezier(0.4, 0, 0.2, 1)) !important;
+    }
+    .ai-toast-root.ai-toast-root.ai-toast-root {
+      transition: outline-color var(--ai-duration-normal) var(--ai-easing), transform var(--ai-duration-normal) var(--ai-easing);
     }
     .ai-toast-root[data-swiping] {
       transform: var(--toast-transform-base, ) translateY(var(--stack-offset, 0px)) translateX(var(--toast-swipe-movement-x, 0px));
-      transition: none !important;
+    }
+    .ai-toast-root.ai-toast-root.ai-toast-root[data-swiping] {
+      transition: none;
     }
     .ai-toast-root[data-ending-style]:not([data-swipe-direction]) {
-      animation: toolcrib-toast-fade-out var(--ai-toast-exit-duration, 240ms) ease forwards;
+      animation: toolcrib-toast-fade-out var(--ai-duration-normal) var(--ai-easing) forwards;
     }
     .ai-toast-root[data-ending-style][data-swipe-direction] {
-      animation: toolcrib-toast-swipe-out var(--ai-toast-swipe-exit-duration, 400ms) ease-out forwards;
+      animation: toolcrib-toast-swipe-out var(--ai-duration-slow) var(--ai-easing) forwards;
     }
-    `,
-    targetDocument,
-    nonce
-  );
-}
+`;
 
 /**
  * Renders the toast stack. Place once at the app root, inside `<ToastProvider>`
@@ -82,9 +92,6 @@ export const ToastContainer: React.FC = () => {
   const manager = BaseToast.useToastManager<ToastManagerData>();
   const { anchor } = useToast();
   const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useInjectInteractionStyles();
-  useEffect(() => injectToastAnimations(targetDocument, nonce), [targetDocument, nonce]);
 
   // The toolkit's stacking order, from Base UI's measured heights: read top to
   // bottom, toasts are always oldest first. So at a top anchor the oldest
@@ -124,12 +131,24 @@ export const ToastContainer: React.FC = () => {
   if (openKey !== lastOpen.key) setLastOpen({ key: openKey, offsets: open });
   const offsetFor = (id: string, ending: boolean) => (ending ? frozen[id] ?? lastOpen.offsets.get(id) ?? 0 : open.get(id) ?? 0);
 
-  const vertical = anchor.startsWith('bottom') ? { bottom: 0 } : { top: 0 };
-  const horizontal = anchor.endsWith('left') ? { left: 0 } : anchor.endsWith('right') ? { right: 0 } : { left: '50%', transform: 'translateX(-50%)' };
+  // The viewport is offset by the viewport inset (an app's own title bar, a
+  // safe area) on the edge it's anchored to, and sized to the area inside the
+  // insets, so an anchored toast stays out of them.
+  const { top: insetTop, right: insetRight, bottom: insetBottom, left: insetLeft } = VIEWPORT_INSET;
+  const vertical = anchor.startsWith('bottom') ? { bottom: insetBottom } : { top: insetTop };
+  const horizontal = anchor.endsWith('left')
+    ? { left: insetLeft }
+    : anchor.endsWith('right')
+      ? { right: insetRight }
+      : { left: `calc(50% + (${insetLeft} - ${insetRight}) / 2)`, transform: 'translateX(-50%)' };
+  const size = { height: `calc(100vh - ${insetTop} - ${insetBottom})`, width: `calc(100% - ${insetLeft} - ${insetRight})` };
   const showing = oldestFirst.filter(t => t.transitionStatus !== 'ending').map(t => (t.data as ToastManagerData).item);
 
   return (
+    <>
+    <ComponentSheet id="toolcrib-toast-animations" css={TOAST_CSS} />
     <BaseToast.Portal container={targetDocument?.body}>
+    <PortalBoundary>
       {/* Mounted before the first toast: a live region only announces
           changes that happen after it exists. */}
       <ToastAnnouncer toasts={showing} />
@@ -138,14 +157,16 @@ export const ToastContainer: React.FC = () => {
           // Announcements come from ToastAnnouncer, not the viewport.
           aria-live="off"
           className="ai-focus-ring"
-          style={{ position: 'fixed', zIndex: Z_INDEX.TOAST, height: '100vh', width: '100%', padding: VIEWPORT_PADDING, boxSizing: 'border-box', pointerEvents: 'none', outline: 'none', ...vertical, ...horizontal }}
+          style={{ position: 'fixed', zIndex: Z_INDEX.TOAST, padding: VIEWPORT_PADDING, boxSizing: 'border-box', pointerEvents: 'none', ...size, ...vertical, ...horizontal }}
         >
           {oldestFirst.map(t => (
             <ToastView key={t.id} toast={t} anchor={anchor} stackOffset={offsetFor(t.id, t.transitionStatus === 'ending')} />
           ))}
         </BaseToast.Viewport>
       )}
+    </PortalBoundary>
     </BaseToast.Portal>
+    </>
   );
 };
 
@@ -212,10 +233,10 @@ const ToastAnnouncer: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => {
     live.filter(a => a.urgent === urgent).map(a => <span key={a.key}>{a.text} </span>);
   return (
     <>
-      <div role="status" aria-live="polite" aria-atomic="false" data-testid="toast-announcer-polite">
+      <div role="status" aria-live="polite" aria-atomic="false" data-ai-testid="toast-announcer-polite">
         <VisuallyHidden>{entries(false)}</VisuallyHidden>
       </div>
-      <div role="alert" aria-atomic="false" data-testid="toast-announcer-assertive">
+      <div role="alert" aria-atomic="false" data-ai-testid="toast-announcer-assertive">
         <VisuallyHidden>{entries(true)}</VisuallyHidden>
       </div>
     </>
@@ -230,11 +251,12 @@ const ToastView: React.FC<{ toast: BaseToastObject; anchor: ToastAnchor; stackOf
   const strings = useLocaleStrings().toast;
   const soft = resolveColorVariant({ subtheme: item.type })!;
   const outline = resolveColorVariant({ subtheme: item.type, appearance: 'outline' })!;
+  const painted = useSeparation() === 'surface' ? TOAST_LEVEL : PAINTS_NOTHING;
   return (
     <BaseToast.Root
       toast={t}
       swipeDirection="right"
-      data-testid="toast-item"
+      data-ai-testid="toast-item"
       // Base UI makes each toast a non-modal role=dialog. A toast isn't one:
       // screen readers would list every toast among the page's dialogs, and
       // anything finding "the open dialog" by role (a consumer's
@@ -248,9 +270,10 @@ const ToastView: React.FC<{ toast: BaseToastObject; anchor: ToastAnchor; stackOf
       // A group needs a name; most toolcrib toasts have no title, so the
       // message names it.
       aria-label={item.title ? undefined : item.message}
-      data-loading={item.loading ? '' : undefined}
+      data-ai-loading={item.loading ? '' : undefined}
       aria-busy={item.loading || undefined}
       className="ai-toast-root ai-focus-ring"
+      {...paintedAttrs(painted)}
       style={{
         position: 'absolute',
         top: anchor.startsWith('bottom') ? 'auto' : ITEM_INSET,
@@ -258,25 +281,24 @@ const ToastView: React.FC<{ toast: BaseToastObject; anchor: ToastAnchor; stackOf
         ...(anchor.endsWith('center') ? { left: '50%', right: 'auto' } : anchor.endsWith('left') ? { left: ITEM_INSET, right: 'auto' } : { left: 'auto', right: ITEM_INSET }),
         ['--stack-offset' as string]: `${anchor.startsWith('bottom') ? -stackOffset : stackOffset}px`,
         ...(anchor.endsWith('center') ? { ['--toast-transform-base' as string]: 'translateX(-50%)' } : {}),
-        borderRadius: 'var(--ai-radius-lg, 0.5rem)',
-        background: `linear-gradient(135deg, ${soft.background} 0%, var(--ai-bg-surface, #ffffff) 100%)`,
-        color: 'var(--ai-text-primary, #111827)',
-        border: `0.0625rem solid ${soft.border}`,
+        ...cornerRadius('var(--ai-radius-lg)'),
+        background: `linear-gradient(135deg, ${soft.background} 0%, ${paintedBackground(painted) ?? 'var(--ai-color-surface)'} 100%)`,
+        color: 'var(--ai-color-text)',
+        border: `thin solid ${soft.border}`,
         borderLeft: `var(--ai-toast-accent-width, 0.3125rem) solid ${outline.color}`,
-        boxShadow: 'var(--ai-toast-shadow, 0 0.625rem 0.9375rem -0.1875rem rgba(0,0,0,0.12), 0 0.25rem 0.375rem -0.125rem rgba(0,0,0,0.06))',
+        boxShadow: 'var(--ai-toast-shadow)',
         minWidth: '17.5rem',
         maxWidth: '26.25rem',
-        outline: 'none',
         pointerEvents: 'auto',
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', padding: 'var(--ai-padding-lg, 0.75rem 1rem)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', padding: 'var(--ai-padding-lg)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
               {item.title && <BaseToast.Title style={{ fontWeight: 'var(--ai-font-weight-semibold, 600)', fontSize: '0.9rem' }}>{item.title}</BaseToast.Title>}
               {item.sticky && !item.loading && (
-                <span style={{ fontSize: '0.6875rem', padding: 'var(--ai-padding-xs, 0.0625rem 0.375rem)', borderRadius: 'var(--ai-radius-sm, 0.25rem)', background: 'var(--ai-subtheme-error-bg)', color: 'var(--ai-subtheme-error-text)', fontWeight: 'var(--ai-font-weight-bold, 700)' }}>📌 Sticky</span>
+                <span style={{ fontSize: '0.6875rem', padding: 'var(--ai-padding-xs)', ...cornerRadius('var(--ai-radius-sm)'), background: 'var(--ai-color-error-bg)', color: 'var(--ai-color-error-text)', fontWeight: 'var(--ai-font-weight-bold, 700)' }}>📌 Sticky</span>
               )}
             </div>
             <BaseToast.Description render={<div />} style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -289,10 +311,18 @@ const ToastView: React.FC<{ toast: BaseToastObject; anchor: ToastAnchor; stackOf
             </BaseToast.Description>
           </div>
           <BaseToast.Close
+            // Base UI sets aria-hidden on this button while the toast stack is
+            // collapsed (not hovered, not focused), but leaves it in the Tab
+            // order: a focusable control hidden from assistive tech (axe
+            // aria-hidden-focus). It is a real control a keyboard or
+            // screen-reader user needs, so it is always exposed. An explicit
+            // "false", not undefined: undefined would erase Base UI's own value
+            // only by accident of merge order.
+            aria-hidden={false}
             aria-label={strings.dismissToast}
             onClick={() => actions.dismissToast(item.id, 'user')}
             className="ai-btn"
-            style={{ background: 'transparent', border: 'none', color: 'var(--ai-text-secondary, #6b7280)', cursor: 'pointer', fontSize: '1rem', padding: 'var(--ai-padding-xs, 0.125rem 0.375rem)', ['--ai-btn-bg' as string]: 'transparent' }}
+            style={{ background: paintBg('transparent'), border: 'none', color: 'var(--ai-color-text-muted)', cursor: 'pointer', fontSize: '1rem', padding: 'var(--ai-padding-xs)', ['--ai-btn-bg' as string]: 'transparent' }}
           >
             ×
           </BaseToast.Close>
@@ -309,7 +339,7 @@ const ToastView: React.FC<{ toast: BaseToastObject; anchor: ToastAnchor; stackOf
                   act.onClick();
                   actions.dismissToast(item.id, 'action');
                 }}
-                style={{ padding: 'var(--ai-padding-xs, 0.25rem 0.625rem)', borderRadius: 'var(--ai-radius-sm, 0.25rem)', border: `0.0625rem solid ${outline.color}`, background: 'transparent', color: outline.color, fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-semibold, 600)', cursor: 'pointer', ['--ai-btn-bg' as string]: 'transparent' }}
+                style={{ padding: 'var(--ai-padding-xs)', ...cornerRadius('var(--ai-radius-sm)'), border: `thin solid ${outline.color}`, background: paintBg('transparent'), color: outline.color, fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-semibold, 600)', cursor: 'pointer', ['--ai-btn-bg' as string]: 'transparent' }}
               >
                 {act.label}
               </button>

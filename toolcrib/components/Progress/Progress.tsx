@@ -4,9 +4,11 @@ import React, { useEffect } from 'react';
 import { Progress as BaseProgress } from '@base-ui/react/progress';
 import { aiBus } from '../../eventBus/eventBus';
 import { useResolvedSubtheme } from '../../theme/useSliceOverrides';
-import { getSparseVariables } from '../../theme/slice';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { resolveSubtheme, type SubthemeName } from '../../theme/subtheme';
-import { ProgressThemeSlice, type ProgressSliceState } from './ProgressSlice';
+import { progressGrouped, type ProgressSlicePatch } from './ProgressSlice';
 
 /**
  * Props for the `<Progress>` bar.
@@ -15,7 +17,7 @@ import { ProgressThemeSlice, type ProgressSliceState } from './ProgressSlice';
  * it emits `progress:changed` whenever `value`/`max` change rather than in
  * response to any user interaction of its own.
  */
-export interface ProgressProps {
+export interface ProgressProps extends DataAttributes {
   /** Unique identifier included in emitted `progress:changed` events. */
   id?: string;
   /**
@@ -36,7 +38,7 @@ export interface ProgressProps {
   /** Apply a subtheme colour. Falls back to the nearest `<StyleDomainProvider>`'s if omitted. */
   subtheme?: SubthemeName;
   /** Per-instance override for the track's corner shape. */
-  overrides?: Partial<ProgressSliceState>;
+  overrides?: ProgressSlicePatch;
 }
 
 const SIZE_HEIGHT: Record<NonNullable<ProgressProps['size']>, string> = {
@@ -57,10 +59,11 @@ export const Progress: React.FC<ProgressProps> = ({
   size = 'md',
   subtheme: instanceSubtheme,
   overrides,
+  ...rest
 }) => {
   const subtheme = useResolvedSubtheme(instanceSubtheme);
   const subthemeColors = subtheme ? resolveSubtheme(subtheme) : undefined;
-  const progressVars = getSparseVariables(ProgressThemeSlice, overrides ?? {});
+  const { vars: progressVars } = useInstanceScopedOverrides(progressGrouped, overrides);
   const clampedValue = Math.min(Math.max(value, 0), max);
 
   useEffect(() => {
@@ -68,15 +71,15 @@ export const Progress: React.FC<ProgressProps> = ({
   }, [id, clampedValue, max]);
 
   return (
-    <BaseProgress.Root aria-label={ariaLabel} value={clampedValue} max={max} style={{ width: '100%' }}>
+    <BaseProgress.Root {...pickDataAttributes(rest)} aria-label={ariaLabel} value={clampedValue} max={max} style={{ width: '100%' }}>
       <BaseProgress.Track
       style={{
         position: 'relative',
         overflow: 'hidden',
         width: '100%',
         height: SIZE_HEIGHT[size],
-        borderRadius: 'var(--ai-progress-radius, 0.625rem)',
-        background: 'var(--ai-bg-container, #f3f4f6)',
+        ...cornerRadius('var(--ai-progress-radius)'),
+        background: 'var(--ai-color-surface-container)',
         ...progressVars,
       }}
     >
@@ -86,14 +89,12 @@ export const Progress: React.FC<ProgressProps> = ({
           position: 'absolute',
           top: 0,
           bottom: 0,
-          background: subthemeColors ? subthemeColors.main : 'var(--ai-color-primary, #3b82f6)',
-          borderRadius: 'inherit',
-          // The var alone, not `transform ${var}` -- see Sidebar.tsx's
-          // own comment on why prepending a property name in front of
-          // --ai-transition-normal (which already resolves to a complete
-          // `all <duration> <easing>` shorthand) produces invalid,
-          // silently-dropped CSS once a real ThemeProvider is mounted.
-          transition: 'var(--ai-transition-normal, all 0.3s cubic-bezier(0.4, 0, 0.2, 1))',
+          background: subthemeColors ? subthemeColors.main : 'var(--ai-color-primary)',
+          ...cornerRadius('inherit'),
+          // Base UI sizes the fill by `width`; the subtheme can change its color.
+          transitionProperty: 'width, background-color',
+          transitionDuration: 'var(--ai-duration-normal)',
+          transitionTimingFunction: 'var(--ai-easing)',
         }}
       />
       </BaseProgress.Track>

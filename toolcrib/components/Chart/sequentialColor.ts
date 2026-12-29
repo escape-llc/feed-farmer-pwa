@@ -7,8 +7,8 @@
  */
 export function sequentialColor(normalized: number): string {
   const pct = 10 + Math.min(Math.max(normalized, 0), 1) * 90;
-  return `color-mix(in oklab, var(--ai-color-primary) ${pct}%, var(--ai-bg-surface))`;
+  return `color-mix(in oklab, var(--ai-color-primary) ${pct}%, var(--ai-color-surface))`;
 }
 
 /** The full ramp as a CSS gradient, for `ScaleLegend`'s swatch bar. */
-export const SEQUENTIAL_GRADIENT_CSS = `linear-gradient(to right, ${sequentialColor(0)}, ${sequentialColor(1)})`;
+export const SEQUENTIAL_GRADIENT_CSS = `linear-gradient(to right, ${/* @__PURE__ */ sequentialColor(0)}, ${/* @__PURE__ */ sequentialColor(1)})`;

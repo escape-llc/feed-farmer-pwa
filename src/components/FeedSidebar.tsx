@@ -1,3 +1,4 @@
+'use client';
 import { useEffect, useState } from 'react';
 import { Tree, Badge, aiBus } from '#toolcrib';
 import useFeedStore from '../store';

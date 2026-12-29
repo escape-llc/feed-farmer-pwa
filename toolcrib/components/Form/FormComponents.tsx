@@ -1,29 +1,39 @@
 'use client';
 
-import React, { type ReactNode, type InputHTMLAttributes, type TextareaHTMLAttributes, type ButtonHTMLAttributes, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { type ReactNode, type InputHTMLAttributes, type TextareaHTMLAttributes, type ButtonHTMLAttributes, useContext, useEffect, useImperativeHandle, useLayoutEffect, useId, useRef, useState } from 'react';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { Switch as BaseSwitch } from '@base-ui/react/switch';
 import { Eye, EyeOff } from 'lucide-react';
-import { useOptionalFormContext } from './FormContext';
+import { useOptionalFormContext, FORM_ERROR_KEY } from './FormContext';
 import { type PaddingMode, resolvePadding } from '../../theme/padding';
 import { type CornerRadiusMode, resolveRadius } from '../../theme/radius';
-import { type StyleFree } from '../../theme/safeProps';
-import { useResolvedSubtheme, useSliceOverrides } from '../../theme/useSliceOverrides';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type StyleFree, type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { useResolvedSubtheme } from '../../theme/useSliceOverrides';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { setTo } from '../../theme/patchAlgebra';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 import { resolveSubtheme, type SubthemeName } from '../../theme/subtheme';
 import { ICON_WRAPPER_STYLE } from '../../theme/iconWrapperStyle';
+import { FONT_MONO_FALLBACK } from '../../theme/typography';
+
+/** `font="mono"` on `<Input>`/`<Textarea>`: the theme's monospace token. */
+const MONO_FONT_FAMILY = `var(--ai-font-mono, ${FONT_MONO_FALLBACK})`;
 import { CONTROL_FONT_SIZE_VAR, resolveControlPadding, type ControlSize } from '../../theme/controlSize';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
+import { CONTROL_RESET, cornerRadius, paintBg, readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
 import { FieldContext } from './FieldContext';
-import { ButtonThemeSlice, type ButtonSliceState } from './ButtonSlice';
-import { InputThemeSlice, type InputSliceState } from './InputSlice';
+import { useFieldInvalid, INVALID_COLOR } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
+import { buttonGrouped, type ButtonSlicePatch } from './ButtonSlice';
+import { inputGrouped, type InputSlicePatch } from './InputSlice';
 import { useLocaleStrings } from '../Locale/LocaleContext';
-import { ToggleControlThemeSlice, type ToggleControlSliceState } from './ToggleControlSlice';
+import { toggleControlGrouped, type ToggleControlSlicePatch } from './ToggleControlSlice';
 import { Label } from './Label';
 import { useDeferredCollapseContent } from './useDeferredCollapseContent';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
+import { VisuallyHidden } from '../Layout/VisuallyHidden';
+import { mergeDescribedBy } from '../shared/mergeDescribedBy';
 export * from './RadioGroup';
 export * from './Select';
 export * from './Slider';
@@ -36,7 +46,7 @@ export * from './FileUpload';
  *
  * Provides `FieldContext` so child controls automatically inherit the `name` prop.
  */
-export interface FormFieldProps {
+export interface FormFieldProps extends DataAttributes {
   /** Field name that binds to the form schema and context. */
   name: string;
   /** Label rendered above the control. */
@@ -51,12 +61,13 @@ export interface FormFieldProps {
  * @manifest Wraps one form control with its label, helper text and validation error, and binds the control to the Form field `name` via context
  * @manifestCategory Form Controls
  */
-export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, children }) => {
+export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, children, ...rest }) => {
   const formContext = useOptionalFormContext();
   const error = formContext && formContext.touched[name] ? formContext.errors[name] : undefined;
   const errorId = `${name}-error`;
   const labelId = label ? `${name}-label` : undefined;
-  const fieldContextValue = { name, labelId };
+  const helperId = !error && helperText ? `${name}-helper` : undefined;
+  const fieldContextValue = { name, labelId, helperId };
 
   // Issue #507: built fresh each render (correct styling/kind for
   // whichever of error/helperText currently applies), then handed to
@@ -64,11 +75,11 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
   // one through the collapse transition below, instead of unmounting
   // the instant both go empty -- see that hook's own comment for why.
   const currentRegionContent: ReactNode = error ? (
-    <span id={errorId} style={{ fontSize: '0.75rem', color: 'var(--ai-subtheme-error, #ef4444)', marginTop: '0.125rem', display: 'block' }}>
+    <span id={errorId} style={{ fontSize: '0.75rem', color: 'var(--ai-color-error)', marginTop: '0.125rem', display: 'block' }}>
       {error}
     </span>
   ) : helperText ? (
-    <span style={{ fontSize: '0.75rem', color: 'var(--ai-text-secondary, #6b7280)', marginTop: '0.125rem', display: 'block' }}>
+    <span id={`${name}-helper`} style={{ fontSize: '0.75rem', color: 'var(--ai-color-text-muted)', marginTop: '0.125rem', display: 'block' }}>
       {helperText}
     </span>
   ) : undefined;
@@ -81,13 +92,13 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
   // every render, an earlier version's real infinite-loop bug).
   const currentRegionKind = error ? 'error' : helperText ? 'helper' : undefined;
   const currentRegionValue: unknown = error ?? helperText;
-  const { display: regionDisplay, onTransitionEnd: handleRegionTransitionEnd } = useDeferredCollapseContent(currentRegionKind, currentRegionValue, currentRegionContent);
+  const { display: regionDisplay, onTransitionEnd: handleRegionTransitionEnd, ref: regionRef } = useDeferredCollapseContent(currentRegionKind, currentRegionValue, currentRegionContent);
 
   return (
     <FieldContext.Provider value={fieldContextValue}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', width: '100%', marginBottom: 'var(--ai-margin-gap, 0.875rem)' }}>
+      <div {...pickDataAttributes(rest)} style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', width: '100%', marginBottom: 'var(--ai-margin-gap)' }}>
         {label && (
-          <Label id={labelId} htmlFor={name} overrides={{ weight: 'semibold' }}>
+          <Label id={labelId} htmlFor={name} overrides={{ weight: setTo({ weight: 'semibold' }) }}>
             {label}
           </Label>
         )}
@@ -118,7 +129,7 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
           in both end states as the original conditional-render version,
           just reached smoothly instead of by insertion/removal.
 
-          `transition-duration` reuses `--ai-transition-duration-normal`,
+          `transition-duration` reuses `--ai-duration-normal`,
           the same token every other themed transition in this codebase
           keys off -- already resolves to `0s` under `reducedMotion:
           'always'`/`preset: 'none'` (animation.tsx's own
@@ -127,7 +138,7 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
         */}
         <div
           // Test-only DOM hook (AGENTS.md's own established pattern --
-          // ThemeEditor's/Modal's data-testid precedent) so e2e specs can
+          // ThemeEditor's/Modal's data-ai-testid precedent) so e2e specs can
           // locate this wrapper directly instead of an XPath sibling
           // relationship (`following-sibling::div[1]`) that silently
           // breaks the moment this component's own markup shape changes.
@@ -136,7 +147,7 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
           // rendering this same wrapper shape, so a bare shared id would
           // be ambiguous the instant more than one is on screen. Costs
           // nothing at runtime and carries no consumer-facing meaning.
-          data-testid={`form-field-error-region-${name}`}
+          data-ai-testid={`form-field-error-region-${name}`}
           // aria-hidden when collapsed -- caught in review (Gemini, PR
           // #506): `overflow: hidden` + `grid-template-rows: 0fr` clips
           // content to zero *visible* area, but isn't guaranteed to read
@@ -168,15 +179,16 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
           // useDeferredCollapseContent needs to stop holding onto the
           // last-shown text and let it actually unmount.
           onTransitionEnd={handleRegionTransitionEnd}
+          ref={regionRef}
           style={{
             display: 'grid',
             gridTemplateRows: error || helperText ? '1fr' : '0fr',
             marginTop: error || helperText ? 0 : '-0.375rem',
             visibility: error || helperText ? 'visible' : 'hidden',
             transitionProperty: 'grid-template-rows, margin-top, visibility',
-            transitionDuration: 'var(--ai-transition-duration-normal, 0.2s)',
-            transitionTimingFunction: 'var(--ai-transition-easing, ease)',
-            transitionDelay: error || helperText ? '0s' : '0s, 0s, var(--ai-transition-duration-normal, 0.2s)',
+            transitionDuration: 'var(--ai-duration-normal)',
+            transitionTimingFunction: 'var(--ai-easing)',
+            transitionDelay: error || helperText ? '0s' : '0s, 0s, var(--ai-duration-normal)',
           }}
         >
           <div style={{ overflow: 'hidden', minHeight: 0 }}>
@@ -192,10 +204,11 @@ export const FormField: React.FC<FormFieldProps> = ({ name, label, helperText, c
  * Props for `<FormError>` — displays validation error messages.
  *
  * With `name`: shows the specific field error (only after touched).
- * Without `name`: shows a summary banner when any errors exist.
+ * Without `name`: shows a summary banner when any errors exist, carrying the
+ * message of a whole-form schema `.refine()` (no `path`) when there is one.
  */
-export interface FormErrorProps {
-  /** Field name to show the error for. Omit for a summary error banner. */
+export interface FormErrorProps extends DataAttributes {
+  /** Field name to show the error for. Omit for a summary error banner, which is also where a whole-form `.refine()` error (one with no `path`) appears. */
   name?: string;
 }
 
@@ -203,7 +216,7 @@ export interface FormErrorProps {
  * @manifest Validation error display: one field's error (after it is touched) with `name`, or a summary banner of all errors without it
  * @manifestCategory Form Controls
  */
-export const FormError: React.FC<FormErrorProps> = ({ name }) => {
+export const FormError: React.FC<FormErrorProps> = ({ name, ...rest }) => {
   const formContext = useOptionalFormContext();
   // Computed unconditionally, before the `!formContext` early return
   // below -- useDeferredCollapseContent is a hook, and hooks can't be
@@ -213,9 +226,9 @@ export const FormError: React.FC<FormErrorProps> = ({ name }) => {
   // hook's own comment for why.
   const namedError = formContext && name && formContext.touched[name] ? formContext.errors[name] : undefined;
   const namedErrorContent: ReactNode = namedError ? (
-    <div style={{ color: 'var(--ai-subtheme-error, #ef4444)', fontSize: '0.75rem', marginTop: '0.25rem' }}>{namedError}</div>
+    <div style={{ color: 'var(--ai-color-error)', fontSize: '0.75rem', marginTop: '0.25rem' }}>{namedError}</div>
   ) : undefined;
-  const { display: namedErrorDisplay, onTransitionEnd: handleNamedErrorTransitionEnd } = useDeferredCollapseContent(namedError ? 'error' : undefined, namedError, namedErrorContent);
+  const { display: namedErrorDisplay, onTransitionEnd: handleNamedErrorTransitionEnd, ref: namedErrorRef } = useDeferredCollapseContent(namedError ? 'error' : undefined, namedError, namedErrorContent);
 
   if (!formContext) return null;
 
@@ -237,19 +250,21 @@ export const FormError: React.FC<FormErrorProps> = ({ name }) => {
         // Test-only DOM hook -- see FormField's own identical comment on
         // `form-field-error-region` above (same per-field suffix reasoning:
         // more than one named FormError can be on screen at once).
-        data-testid={`form-error-named-region-${name}`}
+        {...pickDataAttributes(rest)}
+        data-ai-testid={`form-error-named-region-${name}`}
         // See FormField's own aria-hidden/visibility comments for the full
         // reasoning (both found in review, Gemini, PR #506).
         aria-hidden={!namedError}
         onTransitionEnd={handleNamedErrorTransitionEnd}
+        ref={namedErrorRef}
         style={{
           display: 'grid',
           gridTemplateRows: namedError ? '1fr' : '0fr',
           visibility: namedError ? 'visible' : 'hidden',
           transitionProperty: 'grid-template-rows, visibility',
-          transitionDuration: 'var(--ai-transition-duration-normal, 0.2s)',
-          transitionTimingFunction: 'var(--ai-transition-easing, ease)',
-          transitionDelay: namedError ? '0s' : '0s, var(--ai-transition-duration-normal, 0.2s)',
+          transitionDuration: 'var(--ai-duration-normal)',
+          transitionTimingFunction: 'var(--ai-easing)',
+          transitionDelay: namedError ? '0s' : '0s, var(--ai-duration-normal)',
         }}
       >
         <div style={{ overflow: 'hidden', minHeight: 0 }}>
@@ -260,12 +275,16 @@ export const FormError: React.FC<FormErrorProps> = ({ name }) => {
   }
 
   const hasErrors = Object.keys(errors).length > 0;
+  // A whole-form schema error (FORM_ERROR_KEY) has no field to show under,
+  // so the summary banner carries its own message instead of the generic one.
+  const formLevelError = errors[FORM_ERROR_KEY];
 
   return (
     <div
       // Test-only DOM hook -- see FormField's own identical comment on
       // `form-field-error-region` above.
-      data-testid="form-error-summary-region"
+      {...pickDataAttributes(rest)}
+      data-ai-testid="form-error-summary-region"
       // Load-bearing here, not just defense-in-depth (unlike the other two
       // wrappers above): this banner's own text is a *static* string,
       // always in the DOM regardless of hasErrors -- without this, a
@@ -282,14 +301,14 @@ export const FormError: React.FC<FormErrorProps> = ({ name }) => {
         gridTemplateRows: hasErrors ? '1fr' : '0fr',
         visibility: hasErrors ? 'visible' : 'hidden',
         transitionProperty: 'grid-template-rows, visibility',
-        transitionDuration: 'var(--ai-transition-duration-normal, 0.2s)',
-        transitionTimingFunction: 'var(--ai-transition-easing, ease)',
-        transitionDelay: hasErrors ? '0s' : '0s, var(--ai-transition-duration-normal, 0.2s)',
+        transitionDuration: 'var(--ai-duration-normal)',
+        transitionTimingFunction: 'var(--ai-easing)',
+        transitionDelay: hasErrors ? '0s' : '0s, var(--ai-duration-normal)',
       }}
     >
       <div style={{ overflow: 'hidden', minHeight: 0 }}>
-        <div style={{ color: 'var(--ai-subtheme-error, #ef4444)', fontSize: '0.875rem', padding: 'var(--ai-padding-md, 0.5rem 0.75rem)', background: 'rgba(239, 68, 68, 0.1)', borderRadius: 'var(--ai-radius-md, 0.375rem)' }}>
-          Please correct the errors in the form before submitting.
+        <div style={{ color: 'var(--ai-color-error)', fontSize: '0.875rem', padding: 'var(--ai-padding-md)', background: 'rgba(239, 68, 68, 0.1)', ...cornerRadius('var(--ai-radius-md)') }}>
+          {formLevelError || 'Please correct the errors in the form before submitting.'}
         </div>
       </div>
     </div>
@@ -337,12 +356,13 @@ export interface ButtonProps extends StyleFree<ButtonHTMLAttributes<HTMLButtonEl
    * `subtheme` above (Button already resolves that itself via
    * `useResolvedSubtheme`, unrelated to this slice's own two fields).
    */
-  overrides?: Partial<ButtonSliceState>;
+  overrides?: ButtonSlicePatch;
 }
 
 /**
  * @manifest Styled button with five variants, three sizes, subtheme colouring, and icon slots
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled
  */
 // forwardRef, not a plain React.FC — Button is the element of Base UI
 // `render` compositions (Modal.CloseButton, AlertDialog.Cancel/Action), which
@@ -350,7 +370,7 @@ export interface ButtonProps extends StyleFree<ButtonHTMLAttributes<HTMLButtonEl
 // function component is a silent no-op with a dev-mode console warning
 // ("Function components cannot be given refs"). Every other Form control is
 // a forwardRef too (#759), so a consumer can focus it.
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
+export const Button = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLButtonElement, ButtonProps>(({
   children,
   variant = 'primary',
   size = 'md',
@@ -363,17 +383,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   squareCorners,
   disabled,
   overrides,
+  onClick,
   ...props
 }, ref) => {
+  // #1159: aria-disabled keeps the button focusable (a `disabled` button
+  // drops focus) but inert and dimmed exactly like `disabled`.
+  const ariaDisabled = props['aria-disabled'] === true || props['aria-disabled'] === 'true';
+  const inert = !!disabled || ariaDisabled;
   const startIcon = icon || leadingIcon;
   const subtheme = useResolvedSubtheme(instanceSubtheme);
   const subthemeColors = subtheme ? resolveSubtheme(subtheme) : undefined;
-  // getSparseVariables directly, not the full useSliceOverrides — Button
-  // already resolves subtheme itself via useResolvedSubtheme above (its
-  // pre-existing, unrelated mechanism), so there's no second subtheme
-  // concern for this slice to fold in.
-  const buttonVars = getSparseVariables(ButtonThemeSlice, overrides ?? {});
-  useInjectInteractionStyles();
+  // Button already resolves subtheme itself via useResolvedSubtheme above
+  // (its pre-existing, unrelated mechanism), so only the vars of this slice
+  // are read from the scoped overrides.
+  const { vars: buttonVars, groups: buttonGroups } = useInstanceScopedOverrides(buttonGrouped, overrides);
+  const separation = useSeparation();
 
   const getSizeStyles = (): React.CSSProperties => ({
     padding: resolvePadding(paddingMode, size),
@@ -388,27 +412,32 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     // unreadable otherwise. Mirrors baseBg's own subthemeColors-vs-variant
     // branching exactly, so text always matches whichever fill actually
     // rendered.
-    let baseBg = subthemeColors ? subthemeColors.main : 'var(--ai-color-primary, #3b82f6)';
-    let textColor = subthemeColors ? subthemeColors.onMain : 'var(--ai-color-primary-text, #ffffff)';
+    let baseBg = subthemeColors ? subthemeColors.main : 'var(--ai-color-primary)';
+    let textColor = subthemeColors ? subthemeColors.onMain : 'var(--ai-color-on-primary)';
 
     if (variant === 'secondary') {
-      baseBg = 'var(--ai-color-secondary, #64748b)';
-      textColor = 'var(--ai-color-secondary-text, #ffffff)';
+      baseBg = 'var(--ai-color-secondary)';
+      textColor = 'var(--ai-color-on-secondary)';
     } else if (variant === 'outline') {
+      // Text uses the subtheme's text-on-neutral role (`-text`, guaranteed
+      // 4.5:1 as rendered), not `main`, which is tuned as a fill (3:1) and
+      // measured 2.74:1 as text for success (#1057). The border keeps `main`:
+      // it is guaranteed 3:1 against the surface, which is all WCAG 1.4.11
+      // asks of a control boundary.
       return {
         background: 'transparent',
-        border: `0.0625rem solid ${subthemeColors ? subthemeColors.main : 'var(--ai-border, #d1d5db)'}`,
-        color: subthemeColors ? subthemeColors.main : 'var(--ai-text-primary, #111827)',
+        border: `thin solid ${subthemeColors ? subthemeColors.main : controlBorderColor(separation, '#d1d5db')}`,
+        color: subthemeColors ? subthemeColors.color : 'var(--ai-color-text)',
       };
     } else if (variant === 'ghost') {
       return {
         background: 'transparent',
         border: 'none',
-        color: 'var(--ai-text-primary, #111827)',
+        color: subthemeColors ? subthemeColors.color : 'var(--ai-color-text)',
       };
     } else if (variant === 'danger') {
-      baseBg = 'var(--ai-subtheme-error, #ef4444)';
-      textColor = 'var(--ai-subtheme-error-on-main, #ffffff)';
+      baseBg = 'var(--ai-color-error)';
+      textColor = 'var(--ai-color-on-error)';
     }
 
     return {
@@ -442,25 +471,27 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       ref={ref}
       className="ai-btn"
       disabled={disabled}
+      onClick={ariaDisabled ? undefined : onClick}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 'var(--ai-button-icon-gap, 0.5rem)',
+        gap: 'var(--ai-button-icon-gap)',
         fontWeight: 'var(--ai-button-font-weight, 600)',
-        borderTopLeftRadius: cornerOverrides.borderTopLeftRadius ?? currentRadius,
-        borderTopRightRadius: cornerOverrides.borderTopRightRadius ?? currentRadius,
-        borderBottomLeftRadius: cornerOverrides.borderBottomLeftRadius ?? currentRadius,
-        borderBottomRightRadius: cornerOverrides.borderBottomRightRadius ?? currentRadius,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.6 : 1,
+        ...readCorners({
+          borderTopLeftRadius: cornerOverrides.borderTopLeftRadius ?? currentRadius,
+          borderTopRightRadius: cornerOverrides.borderTopRightRadius ?? currentRadius,
+          borderBottomLeftRadius: cornerOverrides.borderBottomLeftRadius ?? currentRadius,
+          borderBottomRightRadius: cornerOverrides.borderBottomRightRadius ?? currentRadius,
+        }),
+        cursor: inert ? 'not-allowed' : 'pointer',
+        opacity: inert ? 0.6 : 1,
         // No inline transition -- .ai-btn's own shared rule
-        // (interactionStyles.ts) already covers background-color,
-        // border-color, border-radius, and transform, and is !important,
-        // so this would be silently discarded outright, not just
-        // redundant (issue #411).
+        // (interactionStyles.ts) declares it (issue #411).
         ...getSizeStyles(),
         ...variantStyles,
+        // Every variant sets a string.
+        background: paintBg(variantStyles.background as string),
         // Hover's actual colour is computed live in CSS (see interactionStyles.ts's
         // `color-mix()` rule) from this element's own currentColor — this
         // just publishes what "normal" already resolved to as the mix base,
@@ -469,27 +500,28 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         ...buttonVars,
       }}
     >
-      {startIcon && (
-        <span style={{ ...ICON_WRAPPER_STYLE, justifyContent: 'center', fontSize: '1.1em' }}>
-          {startIcon}
-        </span>
-      )}
-      {children}
-      {trailingIcon && (
-        <span style={{ ...ICON_WRAPPER_STYLE, justifyContent: 'center', fontSize: '1.1em' }}>
-          {trailingIcon}
-        </span>
-      )}
+      <InstanceOverrideScope sliceId={buttonGrouped.id} groups={buttonGroups}>
+        {startIcon && (
+          <span style={{ ...ICON_WRAPPER_STYLE, justifyContent: 'center', fontSize: '1.1em' }}>
+            {startIcon}
+          </span>
+        )}
+        {children}
+        {trailingIcon && (
+          <span style={{ ...ICON_WRAPPER_STYLE, justifyContent: 'center', fontSize: '1.1em' }}>
+            {trailingIcon}
+          </span>
+        )}
+      </InstanceOverrideScope>
     </button>
   );
-});
-Button.displayName = 'Button';
+}), { displayName: 'Button' });
 
 /**
  * @manifest `<Button type="submit">` that stays disabled while the enclosing Form is submitting; takes every Button prop, `ref` included
  * @manifestCategory Form Controls
  */
-export const SubmitButton = React.forwardRef<HTMLButtonElement, ButtonProps>((props, ref) => {
+export const SubmitButton = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLButtonElement, ButtonProps>((props, ref) => {
   const formContext = useOptionalFormContext();
   const isSubmitting = formContext ? formContext.isSubmitting : false;
   // `disabled` must be applied AFTER `{...props}`, not before — see the
@@ -505,8 +537,7 @@ export const SubmitButton = React.forwardRef<HTMLButtonElement, ButtonProps>((pr
       {isSubmitting ? 'Submitting...' : props.children || 'Submit'}
     </Button>
   );
-});
-SubmitButton.displayName = 'SubmitButton';
+}), { displayName: 'SubmitButton' });
 
 /** Props for `<Input>` — text input bound to Form context via `name`. */
 export interface InputProps extends StyleFree<Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'size'>> {
@@ -515,7 +546,7 @@ export interface InputProps extends StyleFree<Omit<InputHTMLAttributes<HTMLInput
   /** Override corner radius using the theme radius token scale. */
   cornerRadiusMode?: CornerRadiusMode;
   /** Per-instance overrides for padding and border width. Shared with `<Textarea>`. Only applies at the default `size="md"` — `sm`/`lg` resolve through the shared control padding scale instead, so they line up with a `sm`/`lg` `<Button>` in the same `<UIGroup>`. */
-  overrides?: Partial<InputSliceState> & { subtheme?: SubthemeName };
+  overrides?: InputSlicePatch & { subtheme?: SubthemeName };
   /** Which corners to square off — e.g. inside a `<UIGroup>`. @default 'none' */
   squareCorners?: SquareCornerOption;
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
@@ -551,12 +582,14 @@ export interface InputProps extends StyleFree<Omit<InputHTMLAttributes<HTMLInput
    * @default true
    */
   revealable?: boolean;
+  /** Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for identifiers, codes and similar; `'sans'` leaves the control's usual font. @default 'sans' */
+  font?: 'sans' | 'mono';
 }
 
 /** Wraps a string/number section in muted affix text; passes any other node through. */
 function renderInputSection(section: ReactNode): ReactNode {
   if (typeof section === 'string' || typeof section === 'number') {
-    return <span style={{ color: 'var(--ai-text-secondary, #6b7280)', whiteSpace: 'nowrap' }}>{section}</span>;
+    return <span style={{ color: 'var(--ai-color-text-muted)', whiteSpace: 'nowrap' }}>{section}</span>;
   }
   return section;
 }
@@ -566,18 +599,20 @@ const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"
 /**
  * @manifest Text input bound to Form context, with optional leading/trailing sections (icon or affix text inside the border), a clear button, and a password reveal toggle
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid, read-only
+ * @manifestGuarantees form-contract
  */
 // forwardRef (#759), like every Form control: a consumer needs the element to
 // focus it, e.g. the first invalid field after a failed submit. React 18 is
 // still in the peer range, so `ref` can't just be a prop.
-export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name: propName, type = 'text', cornerRadiusMode, onBlur, onChange, value: externalValue, defaultValue, overrides, squareCorners, size = 'md', clearable = false, onClear, leadingSection, trailingSection, revealable = true, ...props }, ref) => {
+export const Input = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLInputElement, InputProps>(({ id, name: propName, type = 'text', cornerRadiusMode, onBlur, onChange, value: externalValue, defaultValue, overrides, squareCorners, size = 'md', clearable = false, onClear, leadingSection, trailingSection, revealable = true, font = 'sans', 'aria-describedby': ariaDescribedBy, ...props }, ref) => {
   const fieldCtx = useContext(FieldContext);
   const name = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const { vars: inputVars } = useSliceOverrides(InputThemeSlice, overrides);
+  const { vars: inputVars, groups: inputGroups } = useInstanceScopedOverrides(inputGrouped, overrides);
+  const separation = useSeparation();
   const strings = useLocaleStrings().input;
-  useInjectInteractionStyles();
   const inputRef = useRef<HTMLInputElement>(null);
   // The clear button and the section click-to-focus need their own ref to
   // the same <input>; hand the consumer that element rather than merging refs.
@@ -601,7 +636,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
   const isUncontrolled = externalValue === undefined && !isFormBound;
   const [localValue, setLocalValue] = useState(defaultValue ?? '');
   const value = externalValue !== undefined ? externalValue : (isFormBound ? formContext!.values[name] ?? '' : localValue);
-  const isError = name && formContext ? formContext.touched[name] && !!formContext.errors[name] : false;
+  const isError = useFieldInvalid(name, props['aria-invalid']);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
   // Not `!!value` -- a numeric controlled value of exactly 0 (a real,
   // valid input.type="number" value) is falsy but not empty; the clear
   // button must still show for it.
@@ -670,14 +706,16 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
   // Button's own identical pattern (see its comment): a sparse spread would
   // add/remove style keys across renders as squareCorners changes, which
   // React warns about.
-  const cornerStyle: React.CSSProperties = {
+  const cornerStyle = readCorners({
     borderTopLeftRadius: cornerOverrides.borderTopLeftRadius ?? currentRadius,
     borderTopRightRadius: cornerOverrides.borderTopRightRadius ?? currentRadius,
     borderBottomLeftRadius: cornerOverrides.borderBottomLeftRadius ?? currentRadius,
     borderBottomRightRadius: cornerOverrides.borderBottomRightRadius ?? currentRadius,
-  };
-  const borderStyle = `var(--ai-input-border-width, 0.0625rem) solid ${isError ? 'var(--ai-subtheme-error, #ef4444)' : 'var(--ai-border, #d1d5db)'}`;
-  const basePadding = resolveControlPadding(size, 'var(--ai-input-padding, 0.5rem 0.75rem)');
+  });
+  const borderStyle = `var(--ai-input-border-width) solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`;
+  const basePadding = resolveControlPadding(size, 'var(--ai-input-padding)');
+  // 'sans' emits no fontFamily at all, so today's font is untouched.
+  const fontStyle: React.CSSProperties = font === 'mono' ? { fontFamily: MONO_FONT_FAMILY } : {};
 
   const inputElement = (
     <input
@@ -691,7 +729,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
       type={effectiveType}
       value={value}
       aria-invalid={isError || undefined}
-      aria-describedby={isError ? `${name}-error` : undefined}
+      aria-describedby={describedBy}
       // In the grouped layout the wrapper owns the border and focus ring
       // (`.ai-focus-ring` matches `:has(:focus-visible)`, so it lights up
       // for the input inside it) -- a second ring on the borderless input
@@ -713,12 +751,13 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
         // The wrapper already dims; the input just has to not undo its cursor.
         cursor: disabled ? 'not-allowed' : undefined,
         border: 'none',
-        borderRadius: 0,
+        ...cornerRadius(0),
         background: 'transparent',
-        color: 'var(--ai-text-primary, #111827)',
+        color: 'var(--ai-color-text)',
         fontSize: CONTROL_FONT_SIZE_VAR[size],
         outline: 'none',
         boxSizing: 'border-box',
+        ...fontStyle,
         ...inputVars,
       } : {
         width: '100%',
@@ -728,19 +767,17 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
         paddingRight: clearable ? '1.75rem' : undefined,
         ...cornerStyle,
         border: borderStyle,
-        background: 'var(--ai-bg-surface, #ffffff)',
-        color: 'var(--ai-text-primary, #111827)',
+        background: 'var(--ai-color-surface)',
+        color: 'var(--ai-color-text)',
         fontSize: CONTROL_FONT_SIZE_VAR[size],
-        outline: 'none',
         boxSizing: 'border-box',
         // Same dimmed + not-allowed look as the grouped layout's wrapper,
         // Checkbox and Select.
         cursor: disabled ? 'not-allowed' : undefined,
         opacity: disabled ? 0.6 : undefined,
-        // No inline transition -- .ai-focus-ring's own shared rule
-        // (interactionStyles.ts) already covers border-color and
-        // box-shadow and is !important, so this would be silently
-        // discarded outright, not just redundant (issue #411).
+        // No inline outline or transition -- .ai-focus-ring's own shared
+        // rule (interactionStyles.ts) declares both (issue #411).
+        ...fontStyle,
         ...inputVars,
       }}
     />
@@ -764,11 +801,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
         justifyContent: 'center',
         width: '1.125rem',
         height: '1.125rem',
-        background: 'var(--ai-bg-container, #f3f4f6)',
+        background: 'var(--ai-color-surface-container)',
         border: 'none',
-        borderRadius: 'var(--ai-radius-xl, 9999px)',
+        ...cornerRadius('var(--ai-radius-xl)'),
         cursor: 'pointer',
-        color: 'var(--ai-text-secondary, #6b7280)',
+        color: 'var(--ai-color-text-muted)',
         fontSize: '0.6875rem',
         padding: 0,
       }}
@@ -804,7 +841,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
     alignItems: 'center',
     flexShrink: 0,
     alignSelf: 'stretch',
-    color: 'var(--ai-text-secondary, #6b7280)',
+    color: 'var(--ai-color-text-muted)',
     fontSize: CONTROL_FONT_SIZE_VAR[size],
     lineHeight: 1,
   };
@@ -812,14 +849,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
   return (
     <div
       className="ai-focus-ring"
-      data-input-group=""
+      data-ai-input-group=""
       style={{
         display: 'flex',
         alignItems: 'center',
         width: '100%',
         ...cornerStyle,
         border: borderStyle,
-        background: 'var(--ai-bg-surface, #ffffff)',
+        background: 'var(--ai-color-surface)',
         boxSizing: 'border-box',
         cursor: disabled ? 'not-allowed' : 'text',
         opacity: disabled ? 0.6 : undefined,
@@ -827,18 +864,18 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
       }}
     >
       {hasLeading && (
-        <span data-input-section="leading" onMouseDown={focusInputFromSection} style={{ ...sectionStyle, paddingLeft: '0.625rem' }}>
-          {renderInputSection(leadingSection)}
+        <span data-ai-input-section="leading" onMouseDown={focusInputFromSection} style={{ ...sectionStyle, paddingLeft: '0.625rem' }}>
+          <InstanceOverrideScope sliceId={inputGrouped.id} groups={inputGroups}>{renderInputSection(leadingSection)}</InstanceOverrideScope>
         </span>
       )}
       {inputElement}
       {hasTrailing && (
         <span
-          data-input-section="trailing"
+          data-ai-input-section="trailing"
           onMouseDown={focusInputFromSection}
           style={{ ...sectionStyle, paddingRight: showClearButton || showRevealToggle ? '0.375rem' : '0.625rem' }}
         >
-          {renderInputSection(trailingSection)}
+          <InstanceOverrideScope sliceId={inputGrouped.id} groups={inputGroups}>{renderInputSection(trailingSection)}</InstanceOverrideScope>
         </span>
       )}
       {clearButton}
@@ -863,8 +900,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
             padding: '0 0.625rem',
             background: 'transparent',
             border: 'none',
-            borderRadius: 'var(--ai-radius-sm, 0.25rem)',
-            color: 'var(--ai-text-secondary, #6b7280)',
+            ...cornerRadius('var(--ai-radius-sm)'),
+            color: 'var(--ai-color-text-muted)',
             cursor: disabled ? 'not-allowed' : 'pointer',
             fontSize: CONTROL_FONT_SIZE_VAR[size],
           }}
@@ -874,14 +911,13 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ id, name:
       )}
     </div>
   );
-});
-Input.displayName = 'Input';
+}), { displayName: 'Input' });
 
 // --- Select ---
 // Select is imported and exported from ./Select
 
 /** Props for `<Checkbox>` — boolean toggle bound to Form context via `name`. */
-export interface CheckboxProps {
+export interface CheckboxProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Label text rendered beside the checkbox. */
@@ -893,7 +929,7 @@ export interface CheckboxProps {
   /** Change handler. Receives the new boolean value directly, like `<Switch>`'s. */
   onChange?: (checked: boolean) => void;
   /** Per-instance size override. Shared with `<Switch>`. */
-  overrides?: Partial<ToggleControlSliceState>;
+  overrides?: ToggleControlSlicePatch;
   /**
    * Explicit corner-squaring override, e.g. for a `<UIGroup>` member.
    * See `<Button>`'s own identical prop for the general pattern.
@@ -901,20 +937,28 @@ export interface CheckboxProps {
   squareCorners?: SquareCornerOption;
   /** Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too. @default false */
   disabled?: boolean;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
 }
 
 /**
  * @manifest Boolean checkbox bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable checkbox element
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
-export const Checkbox = React.forwardRef<HTMLElement, CheckboxProps>(({ name: propName, label, checked: externalChecked, defaultChecked = false, onChange, overrides, squareCorners, disabled: disabledProp }, ref) => {
+export const Checkbox = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLElement, CheckboxProps>(({ name: propName, label, checked: externalChecked, defaultChecked = false, onChange, overrides, squareCorners, disabled: disabledProp, 'aria-invalid': ariaInvalid, 'aria-describedby': ariaDescribedBy, ...rest }, ref) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const name = propName || fieldCtx.name || '';
+  const isError = useFieldInvalid(name, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const checkboxVars = getSparseVariables(ToggleControlThemeSlice, overrides ?? {});
-  useInjectInteractionStyles();
+  const { vars: checkboxVars } = useInstanceScopedOverrides(toggleControlGrouped, overrides);
+  const separation = useSeparation();
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
 
@@ -945,54 +989,50 @@ export const Checkbox = React.forwardRef<HTMLElement, CheckboxProps>(({ name: pr
   return (
     <Label>
       <BaseCheckbox.Root
+        {...pickDataAttributes(rest)}
         ref={ref}
         id={name || undefined}
         checked={checked}
         disabled={disabled}
+        aria-invalid={isError || undefined}
+        aria-describedby={describedBy}
         onCheckedChange={handleCheckedChange}
         className="ai-focus-ring"
         style={{
-          all: 'unset',
-          width: 'var(--ai-togglecontrol-checkbox-size, 1.125rem)',
-          height: 'var(--ai-togglecontrol-checkbox-size, 1.125rem)',
+          ...CONTROL_RESET,
+          width: 'var(--ai-togglecontrol-checkbox-size)',
+          height: 'var(--ai-togglecontrol-checkbox-size)',
           // Explicit per-corner longhands, always all four -- lets
           // cornerOverrides below (a `<UIGroup>` member) win on just the
           // corners it names. See Button's own identical comment on why
           // this can't be a plain `borderRadius` shorthand mixed with a
           // sometimes-present longhand override.
-          borderTopLeftRadius: 'var(--ai-radius-sm, 0.25rem)',
-          borderTopRightRadius: 'var(--ai-radius-sm, 0.25rem)',
-          borderBottomLeftRadius: 'var(--ai-radius-sm, 0.25rem)',
-          borderBottomRightRadius: 'var(--ai-radius-sm, 0.25rem)',
-          border: `0.0625rem solid ${checked ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)'}`,
-          background: checked ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-bg-surface, #ffffff)',
+          ...cornerRadius('var(--ai-radius-sm)'),
+          border: `thin solid ${isError ? INVALID_COLOR : checked ? 'var(--ai-color-primary)' : controlBorderColor(separation, '#d1d5db')}`,
+          background: checked ? 'var(--ai-color-primary)' : 'var(--ai-color-surface)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.6 : 1,
           boxSizing: 'border-box',
-          // No inline transition -- .ai-focus-ring's own shared rule
-          // (interactionStyles.ts) already covers background-color and
-          // border-color and is !important, so this (like the `all: 'unset'`
-          // above) would be silently discarded outright, not just
-          // redundant (issue #411).
+          // No inline outline or transition -- .ai-focus-ring's own shared
+          // rule (interactionStyles.ts) declares both (issue #411).
           ...checkboxVars,
-          ...cornerOverrides,
+          ...readCorners(cornerOverrides),
         }}
       >
-        <BaseCheckbox.Indicator aria-hidden="true" style={{ color: 'var(--ai-color-primary-text, #ffffff)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <BaseCheckbox.Indicator aria-hidden="true" style={{ color: 'var(--ai-color-on-primary)', fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-black, 900)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           ✓
         </BaseCheckbox.Indicator>
       </BaseCheckbox.Root>
       {label && <span style={disabled ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}>{label}</span>}
     </Label>
   );
-});
-Checkbox.displayName = 'Checkbox';
+}), { displayName: 'Checkbox' });
 
 /** Props for `<Switch>` — boolean toggle with a sliding track, bound to Form context via `name`. */
-export interface SwitchProps {
+export interface SwitchProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
   name?: string;
   /** Label text rendered beside the switch. */
@@ -1004,7 +1044,7 @@ export interface SwitchProps {
   /** Change handler. Receives the new boolean value directly, like `<Checkbox>`'s. */
   onChange?: (checked: boolean) => void;
   /** Per-instance size override. Shared with `<Checkbox>`. */
-  overrides?: Partial<ToggleControlSliceState>;
+  overrides?: ToggleControlSlicePatch;
   /**
    * Explicit corner-squaring override, e.g. for a `<UIGroup>` member.
    * See `<Button>`'s own identical prop for the general pattern.
@@ -1012,20 +1052,28 @@ export interface SwitchProps {
   squareCorners?: SquareCornerOption;
   /** Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too. @default false */
   disabled?: boolean;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
 }
 
 /**
  * @manifest Boolean on/off switch with a sliding track, bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable switch element
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
-export const Switch = React.forwardRef<HTMLElement, SwitchProps>(({ name: propName, label, checked: externalChecked, defaultChecked = false, onChange, overrides, squareCorners, disabled: disabledProp }, ref) => {
+export const Switch = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLElement, SwitchProps>(({ name: propName, label, checked: externalChecked, defaultChecked = false, onChange, overrides, squareCorners, disabled: disabledProp, 'aria-invalid': ariaInvalid, 'aria-describedby': ariaDescribedBy, ...rest }, ref) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
   const name = propName || fieldCtx.name || '';
+  const isError = useFieldInvalid(name, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const switchVars = getSparseVariables(ToggleControlThemeSlice, overrides ?? {});
-  useInjectInteractionStyles();
+  const { vars: switchVars } = useInstanceScopedOverrides(toggleControlGrouped, overrides);
+  const separation = useSeparation();
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
 
@@ -1054,73 +1102,72 @@ export const Switch = React.forwardRef<HTMLElement, SwitchProps>(({ name: propNa
   };
 
   return (
-    // gap: 'spacious' restores this label's prior 0.625rem gap — wider than
-    // Checkbox's own wrapping label (which uses Label's 0.5rem default) —
-    // exactly matching what this component's own hand-rolled <label> used
-    // before both were consolidated onto the shared <Label> component.
-    <Label overrides={{ gap: 'spacious' }}>
+    // gap: 'lg' keeps this label's gap wider than Checkbox's own wrapping
+    // label (which uses Label's 'md' default): the two were deliberately
+    // different before both were consolidated onto the shared <Label>.
+    <Label overrides={{ gap: setTo({ step: 'lg' }) }}>
       <BaseSwitch.Root
+        {...pickDataAttributes(rest)}
         ref={ref}
         id={name || undefined}
         checked={checked}
         disabled={disabled}
+        aria-invalid={isError || undefined}
+        aria-describedby={describedBy}
         onCheckedChange={handleCheckedChange}
         className="ai-focus-ring"
         style={{
-          all: 'unset',
-          width: 'var(--ai-togglecontrol-switch-width, 2.375rem)',
-          height: 'var(--ai-togglecontrol-switch-height, 1.25rem)',
+          ...CONTROL_RESET,
+          width: 'var(--ai-togglecontrol-switch-width)',
+          height: 'var(--ai-togglecontrol-switch-height)',
           // Explicit per-corner longhands, always all four -- see
           // Checkbox's own identical comment just above in this file for
           // why (a `<UIGroup>` member's cornerOverrides needs to win on
           // just the corners it names, never mixed with a plain
           // `borderRadius` shorthand).
-          borderTopLeftRadius: 'var(--ai-radius-lg, 0.625rem)',
-          borderTopRightRadius: 'var(--ai-radius-lg, 0.625rem)',
-          borderBottomLeftRadius: 'var(--ai-radius-lg, 0.625rem)',
-          borderBottomRightRadius: 'var(--ai-radius-lg, 0.625rem)',
-          background: checked ? 'var(--ai-color-primary, #3b82f6)' : 'var(--ai-border, #d1d5db)',
+          ...cornerRadius('var(--ai-radius-lg)'),
+          background: checked ? 'var(--ai-color-primary)' : controlBorderColor(separation, '#d1d5db'),
           position: 'relative',
-          // No inline transition -- .ai-focus-ring's own shared rule
-          // (interactionStyles.ts) already covers background-color and is
-          // !important, so this (like the `all: 'unset'` above) would be
-          // silently discarded outright, not just redundant (issue #411).
+          // An error ring, not a border: the track has none, and the focus
+          // indicator owns `outline`.
+          boxShadow: isError ? `0 0 0 0.125rem ${INVALID_COLOR}` : undefined,
+          // No inline outline or transition -- .ai-focus-ring's own shared
+          // rule (interactionStyles.ts) declares both (issue #411).
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.6 : 1,
           display: 'inline-flex',
           alignItems: 'center',
           boxSizing: 'border-box',
           ...switchVars,
-          ...cornerOverrides,
+          ...readCorners(cornerOverrides),
         }}
       >
         <BaseSwitch.Thumb
           style={{
             display: 'block',
-            width: 'var(--ai-togglecontrol-switch-thumb-size, 1rem)',
-            height: 'var(--ai-togglecontrol-switch-thumb-size, 1rem)',
-            borderRadius: '50%',
+            width: 'var(--ai-togglecontrol-switch-thumb-size)',
+            height: 'var(--ai-togglecontrol-switch-thumb-size)',
+            ...cornerRadius('50%'),
             background: '#ffffff',
             // Travel distance is computed alongside width/height in the
             // slice itself (trackWidth - thumb - 2*inset), not hardcoded
             // separately — see ToggleControlSlice.ts's own comment on why
             // that matters once the size is themeable.
             transform: checked
-              ? 'translateX(var(--ai-togglecontrol-switch-thumb-travel, 1.25rem))'
-              : 'translateX(var(--ai-togglecontrol-switch-thumb-inset, 0.125rem))',
+              ? 'translateX(var(--ai-togglecontrol-switch-thumb-travel))'
+              : 'translateX(var(--ai-togglecontrol-switch-thumb-inset))',
             // No shared class on this element (it's BaseSwitch.Thumb,
             // not .Root) -- no collision, so this transition genuinely
             // applies, just needed the floored duration token (issue #411).
-            transition: 'transform var(--ai-transition-duration-normal, 0.2s) var(--ai-transition-easing, ease)',
-            boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.1875rem rgba(0,0,0,0.2))',
+            transition: 'transform var(--ai-duration-normal) var(--ai-easing)',
+            boxShadow: 'var(--ai-shadow-sm)',
           }}
         />
       </BaseSwitch.Root>
       {label && <span style={disabled ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}>{label}</span>}
     </Label>
   );
-});
-Switch.displayName = 'Switch';
+}), { displayName: 'Switch' });
 
 /** Props for `<Textarea>` — multi-line text input bound to Form context via `name`. */
 export interface TextareaProps extends StyleFree<Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'name'>> {
@@ -1129,22 +1176,100 @@ export interface TextareaProps extends StyleFree<Omit<TextareaHTMLAttributes<HTM
   /** Override corner radius using the theme radius token scale. */
   cornerRadiusMode?: CornerRadiusMode;
   /** Per-instance overrides for padding and border width. Shared with `<Input>`. Only applies at the default `size="md"` — see `<Input>`'s own `size` doc. */
-  overrides?: Partial<InputSliceState> & { subtheme?: SubthemeName };
+  overrides?: InputSlicePatch & { subtheme?: SubthemeName };
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
   size?: ControlSize;
+  /** Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for JSON, code and similar; `'sans'` leaves the control's usual font. @default 'sans' */
+  font?: 'sans' | 'mono';
+  /** Grow with the content between `minRows` and `maxRows`, then scroll. Uses CSS `field-sizing: content` where the browser supports it, else sets the height once per value change. Turns off the manual resize handle. @default false */
+  autosize?: boolean;
+  /** Smallest height in rows when `autosize` is on. @default the `rows` value */
+  minRows?: number;
+  /** Tallest height in rows when `autosize` is on; the field scrolls beyond it. Unbounded when omitted. */
+  maxRows?: number;
+  /** With `maxLength`, shows a "12 / 280" counter under the field. It is part of the field's `aria-describedby`, and turns the error color at the limit. A polite live region announces once when the length reaches `countWarningAt` and once at the limit, never per keystroke. Has no effect without `maxLength`. @default false */
+  showCount?: boolean;
+  /** Fraction of `maxLength` (0 to 1) at which the "approaching the limit" announcement fires. @default 0.9 */
+  countWarningAt?: number;
+}
+
+const useIsomorphicLayoutEffect = typeof document !== 'undefined' ? useLayoutEffect : useEffect;
+
+const px = (v: string) => parseFloat(v) || 0;
+
+// A form control's `line-height: normal` (the browser default for textareas)
+// computes to a keyword, and its real pixel value differs per engine and
+// font. Measured once per font by letting the control size itself from its
+// own `rows` attribute, then cached.
+const normalLineHeightCache = new Map<string, number>();
+function measureNormalLineHeight(el: HTMLTextAreaElement, cs: CSSStyleDeclaration): number {
+  const key = `${cs.fontFamily}|${cs.fontSize}`;
+  const cached = normalLineHeightCache.get(key);
+  if (cached) return cached;
+  const fs = parseFloat(cs.fontSize);
+  const fallback = (Number.isNaN(fs) ? 16 : fs) * 1.2;
+  const saved = { h: el.style.height, min: el.style.minHeight, max: el.style.maxHeight, fit: el.style.getPropertyValue('field-sizing') };
+  el.style.height = 'auto';
+  el.style.minHeight = '';
+  el.style.maxHeight = '';
+  el.style.setProperty('field-sizing', 'fixed');
+  const measured = (el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom)) / Math.max(1, el.rows);
+  el.style.height = saved.h;
+  el.style.minHeight = saved.min;
+  el.style.maxHeight = saved.max;
+  if (saved.fit) el.style.setProperty('field-sizing', saved.fit); else el.style.removeProperty('field-sizing');
+  const result = measured > 0 ? measured : fallback;
+  if (measured > 0) normalLineHeightCache.set(key, result);
+  return result;
 }
 
 /**
- * @manifest Multi-line text input bound to Form context, sized and themed like Input
- * @manifestCategory Form Controls
+ * Sizes an autosizing textarea. Bounds come from the computed line-height,
+ * padding and border, so they follow the theme's font and control size. With
+ * CSS `field-sizing: content` the browser tracks the content and only the
+ * bounds are set; otherwise the height is measured once from `scrollHeight`.
+ * Runs on value change only (no observer), so it cannot loop.
  */
-export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ id, name: propName, rows = 3, cornerRadiusMode, onChange, onBlur, value: externalValue, defaultValue, overrides, size = 'md', ...props }, ref) => {
+function applyAutosize(el: HTMLTextAreaElement, minRows: number, maxRows: number | undefined) {
+  const cs = getComputedStyle(el);
+  const lineHeight = parseFloat(cs.lineHeight) || measureNormalLineHeight(el, cs);
+  const border = px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+  const extra = px(cs.paddingTop) + px(cs.paddingBottom) + border;
+  const min = minRows * lineHeight + extra;
+  const max = maxRows === undefined ? Infinity : Math.max(min, maxRows * lineHeight + extra);
+  el.style.minHeight = `${min}px`;
+  el.style.maxHeight = max === Infinity ? '' : `${max}px`;
+  const native = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+  if (native) {
+    el.style.setProperty('field-sizing', 'content');
+    el.style.height = '';
+    el.style.overflowY = '';
+    return;
+  }
+  el.style.removeProperty('field-sizing');
+  el.style.height = 'auto';
+  const wanted = el.scrollHeight + border;
+  el.style.height = `${Math.min(Math.max(wanted, min), max)}px`;
+  el.style.overflowY = wanted > max ? 'auto' : 'hidden';
+}
+
+/**
+ * @manifest Multi-line text input bound to Form context, sized and themed like Input, with optional autosize and character count
+ * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid, read-only
+ * @manifestGuarantees form-contract
+ */
+export const Textarea = /* @__PURE__ */ Object.assign(/* @__PURE__ */ React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ id, name: propName, rows = 3, cornerRadiusMode, onChange, onBlur, value: externalValue, defaultValue, overrides, size = 'md', font = 'sans', 'aria-describedby': ariaDescribedBy, autosize = false, minRows, maxRows, showCount = false, countWarningAt = 0.9, maxLength, ...props }, ref) => {
   const fieldCtx = useContext(FieldContext);
+  const innerRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => innerRef.current as HTMLTextAreaElement);
+  const generatedId = useId();
+  const strings = useLocaleStrings().textarea;
   const name = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const { vars: textareaVars } = useSliceOverrides(InputThemeSlice, overrides);
-  useInjectInteractionStyles();
+  const { vars: textareaVars } = useInstanceScopedOverrides(inputGrouped, overrides);
+  const separation = useSeparation();
 
   // Depends on registerField itself, not the whole formContext object —
   // see RadioGroup.tsx for why (Form recreates that object on every render,
@@ -1159,21 +1284,50 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ 
   const isFormBound = !!(name && formContext);
   const [localValue, setLocalValue] = useState(defaultValue ?? '');
   const value = externalValue !== undefined ? externalValue : (isFormBound ? formContext!.values[name] ?? '' : localValue);
-  const isError = name && formContext ? formContext.touched[name] && !!formContext.errors[name] : false;
+  const isError = useFieldInvalid(name, props['aria-invalid']);
+  const fieldDescribedBy = useFieldDescribedBy(ariaDescribedBy, isError, name ? `${name}-error` : undefined);
 
   const disabled = useFieldsetDisabled(props.disabled);
 
-  return (
+  const effectiveMinRows = Math.max(1, minRows ?? rows);
+  useIsomorphicLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    if (!autosize) {
+      el.style.removeProperty('field-sizing');
+      el.style.minHeight = '';
+      el.style.maxHeight = '';
+      el.style.height = '';
+      el.style.overflowY = '';
+      return;
+    }
+    applyAutosize(el, effectiveMinRows, maxRows);
+  }, [autosize, value, effectiveMinRows, maxRows, size, font]);
+
+  // Character count. `counting` needs a positive maxLength to mean anything.
+  const counting = showCount && typeof maxLength === 'number' && maxLength > 0;
+  const length = String(value ?? '').length;
+  const countState: 'ok' | 'near' | 'limit' = !counting ? 'ok'
+    : length >= maxLength! ? 'limit'
+    : length >= Math.ceil(maxLength! * countWarningAt) ? 'near' : 'ok';
+  // Text only changes when the state does, so the polite live region speaks
+  // on a threshold crossing, never on each keystroke.
+  const announcement = countState === 'limit' ? strings.limitReached : countState === 'near' ? strings.nearLimit : '';
+  const countId = `${id ?? (name || generatedId)}-count`;
+  const describedBy = mergeDescribedBy(fieldDescribedBy, counting ? countId : undefined);
+
+  const control = (
     <textarea
       {...props}
       disabled={disabled}
-      ref={ref}
+      ref={innerRef}
       id={id ?? (name || undefined)}
       name={name || undefined}
       rows={rows}
+      maxLength={maxLength}
       value={value}
       aria-invalid={isError || undefined}
-      aria-describedby={isError ? `${name}-error` : undefined}
+      aria-describedby={describedBy}
       className="ai-focus-ring"
       onChange={e => {
         if (name && formContext) formContext.setFieldValue(name, e.target.value);
@@ -1186,19 +1340,38 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ 
       }}
       style={{
         width: '100%',
-        padding: resolveControlPadding(size, 'var(--ai-input-padding, 0.5rem 0.75rem)'),
-        borderRadius: resolveRadius(cornerRadiusMode, 'md'),
-        border: `var(--ai-input-border-width, 0.0625rem) solid ${isError ? 'var(--ai-subtheme-error, #ef4444)' : 'var(--ai-border, #d1d5db)'}`,
-        background: 'var(--ai-bg-surface, #ffffff)',
-        color: 'var(--ai-text-primary, #111827)',
+        padding: resolveControlPadding(size, 'var(--ai-input-padding)'),
+        ...cornerRadius(resolveRadius(cornerRadiusMode, 'md')),
+        border: `var(--ai-input-border-width) solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+        background: 'var(--ai-color-surface)',
+        color: 'var(--ai-color-text)',
         fontSize: CONTROL_FONT_SIZE_VAR[size],
-        outline: 'none',
         boxSizing: 'border-box',
-        fontFamily: 'inherit',
-        resize: 'vertical',
+        fontFamily: font === 'mono' ? MONO_FONT_FAMILY : 'inherit',
+        resize: autosize ? 'none' : 'vertical',
         ...textareaVars,
       }}
     />
   );
-});
-Textarea.displayName = 'Textarea';
+
+  if (!counting) return control;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', width: '100%' }}>
+      {control}
+      <span
+        id={countId}
+        style={{
+          fontSize: '0.75rem',
+          alignSelf: 'flex-end',
+          fontVariantNumeric: 'tabular-nums',
+          color: countState === 'limit' ? INVALID_COLOR : 'var(--ai-color-text-muted)',
+        }}
+      >
+        {strings.count(length, maxLength!)}
+      </span>
+      <span role="status" aria-live="polite" aria-atomic="true">
+        <VisuallyHidden>{announcement}</VisuallyHidden>
+      </span>
+    </div>
+  );
+}), { displayName: 'Textarea' });

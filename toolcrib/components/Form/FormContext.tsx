@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useCallback, useContext, useState, type ReactNode, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import { ZodType } from 'zod';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 
 /**
  * Context value exposed by `<Form>` to all descendant form controls.
@@ -41,7 +42,15 @@ export interface FormContextType {
   resetForm: () => void;
 }
 
-const FormContext = createContext<FormContextType | undefined>(undefined);
+const FormContext = /* @__PURE__ */ createContext<FormContextType | undefined>(undefined);
+
+/**
+ * The `errors` key of a whole-form error: an issue from a schema-level
+ * `.refine()`/`.superRefine()` with no `path` (a cross-field check such as
+ * "passwords match"). No field name is empty, so it can't collide. The
+ * summary `<FormError>` (no `name`) shows its message.
+ */
+export const FORM_ERROR_KEY = '';
 
 /**
  * Props for the `<Form>` component — Zod 4 schema-driven validation engine.
@@ -55,7 +64,7 @@ const FormContext = createContext<FormContextType | undefined>(undefined);
  * </Form>
  * ```
  */
-export interface FormProps<T extends Record<string, any> = Record<string, any>> {
+export interface FormProps<T extends Record<string, any> = Record<string, any>> extends DataAttributes {
   /** Zod schema for validation. Omit for unvalidated forms. */
   schema?: ZodType<T>;
   /** Initial field values. Fields not listed default to empty string. */
@@ -79,6 +88,7 @@ export interface FormProps<T extends Record<string, any> = Record<string, any>> 
  * @manifestCategory Form Controls
  * @manifestAntiPatternAvoid Write `register()` or `onChange` boilerplate for form fields
  * @manifestAntiPatternInstead Nest `<Input>`, `<Select>`, etc. inside `<FormField name="...">` — binding is automatic
+ * @manifestAntiPatternDetect Grep for `register(` and `onChange` handlers that copy a field value into form state; read each match
  */
 export function Form<T extends Record<string, any> = Record<string, any>>({
   schema,
@@ -86,6 +96,7 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
   onSubmit,
   children,
   id,
+  ...rest
 }: FormProps<T>) {
   const [values, setValues] = useState<Record<string, any>>(initialValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -115,8 +126,12 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
 
     const newErrors: Record<string, string> = {};
     result.error.issues.forEach(issue => {
+      // A whole-form `.refine()`/`.superRefine()` with no `path` reports
+      // `path: []`, which joins to FORM_ERROR_KEY (''). It is kept like any
+      // other error, so the form is invalid and the summary <FormError>
+      // shows it; dropping it let an invalid form submit (#897).
       const fieldPath = issue.path.join('.');
-      if (fieldPath && !newErrors[fieldPath]) {
+      if (!(fieldPath in newErrors)) {
         newErrors[fieldPath] = issue.message;
       }
     });
@@ -159,7 +174,12 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
   // re-firing every field's mount-registration effect on every keystroke
   // anywhere in the form; depending on this stable function fixes that at
   // the source for every consumer at once.
+  // Each control's seed, kept so resetForm can restore it: resetting to
+  // initialValues alone dropped every control's own defaultValue, and the
+  // field then submitted nothing, the same symptom as an unregistered one.
+  const seedsRef = useRef<Record<string, unknown>>({});
   const registerField = useCallback((name: string, emptyValue: unknown = '') => {
+    seedsRef.current[name] = emptyValue;
     setValues(prev => (prev[name] === undefined ? { ...prev, [name]: emptyValue } : prev));
   }, []);
 
@@ -181,7 +201,7 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
   };
 
   const resetForm = () => {
-    setValues(initialValues);
+    setValues({ ...seedsRef.current, ...initialValues });
     setErrors({});
     setTouched({});
     setIsSubmitting(false);
@@ -207,12 +227,17 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
 
     setIsSubmitting(true);
 
-    const { errors: validationErrors, data: parsedValues } = parseValues(values);
+    // Registered seeds under the current values: a submit in the same tick a
+    // control mounted (before its registration re-rendered the Form) would
+    // otherwise validate, submit and touch without that field, so its error
+    // never showed.
+    const current = { ...seedsRef.current, ...values };
+    const { errors: validationErrors, data: parsedValues } = parseValues(current);
     setErrors(validationErrors);
 
     // Mark all fields touched
     const allTouched: Record<string, boolean> = {};
-    Object.keys(values).forEach(k => {
+    Object.keys(current).forEach(k => {
       allTouched[k] = true;
     });
     setTouched(allTouched);
@@ -255,7 +280,7 @@ export function Form<T extends Record<string, any> = Record<string, any>>({
         resetForm,
       }}
     >
-      <form id={id} onSubmit={handleSubmit} noValidate>
+      <form {...pickDataAttributes(rest)} id={id} onSubmit={handleSubmit} noValidate>
         {children}
       </form>
     </FormContext.Provider>

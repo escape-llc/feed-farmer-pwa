@@ -1,3 +1,4 @@
+'use client';
 import { useState } from 'react';
 import { z } from 'zod';
 import { Modal, Button, Form, FormField, Input, SubmitButton, aiBus, Tooltip } from '#toolcrib';

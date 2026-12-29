@@ -117,8 +117,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
  *    actual commit could see the ref already "consumed" for a
  *    transition that never really landed, silently skipping a real
  *    change. Matches the same safely-replayed-across-discarded-renders
- *    mechanism `Popup.tsx`'s own `useActualPopoverSide`/
- *    `closedResyncKey` already establishes -- only the DOM clone/focus
+ *    mechanism `useActualPopoverSide`'s own `wasOpen` state already
+ *    establishes -- only the DOM clone/focus
  *    read itself stays a ref, since repeating those specific reads on a
  *    discarded-then-retried render is harmless, self-correcting waste
  *    (each retry re-reads whatever the CURRENT real DOM state is),
@@ -171,7 +171,7 @@ export function useRowSetCrossFade(tableRef: RefObject<HTMLTableElement | null>,
   // pattern finding can't be fixed cleanly without real behavioral
   // risk... a targeted eslint-disable-next-line with a comment
   // justifying why is correct" precedent, scoped to just this one block.
-  /* eslint-disable react-hooks/refs */
+  /* eslint-disable react-hooks-js/refs */
   if (triggerKey !== trackedKey) {
     setTrackedKey(triggerKey);
     const table = tableRef.current;
@@ -180,7 +180,7 @@ export function useRowSetCrossFade(tableRef: RefObject<HTMLTableElement | null>,
       pendingSnapshotRef.current = table.cloneNode(true) as HTMLElement;
     }
   }
-  /* eslint-enable react-hooks/refs */
+  /* eslint-enable react-hooks-js/refs */
 
   useLayoutEffect(() => {
     const table = tableRef.current;
@@ -232,7 +232,7 @@ export function useRowSetCrossFade(tableRef: RefObject<HTMLTableElement | null>,
       // 0-2 for exactly this "local stacking order, not a real
       // z-index" shape (see its own README entry).
       zIndex: '1',
-      transition: 'opacity var(--ai-transition-duration-normal, 0.2s) var(--ai-transition-easing, ease)',
+      transition: 'opacity var(--ai-duration-normal) var(--ai-easing)',
     });
 
     parent.insertBefore(snapshot, table.nextSibling);
@@ -262,7 +262,7 @@ export function useRowSetCrossFade(tableRef: RefObject<HTMLTableElement | null>,
     // snapshot's own parent unmounting mid-fade because of a totally
     // different prop change landing in the same window, e.g.) --
     // 2000ms is long enough to never race a real, even consumer-
-    // customized `--ai-transition-duration-normal`.
+    // customized `--ai-duration-normal`.
     const backupTimer = setTimeout(remove, 2000);
 
     // Forces the browser to register the snapshot's starting (opacity:1)
@@ -298,7 +298,7 @@ function stripIds(root: HTMLElement): void {
  * Reads back the theme's OWN already-resolved reduced-motion decision
  * from the live CSS variable, rather than re-deriving it separately in
  * JS (checking the `reducedMotion` slice's 'auto'/'always' values and
- * `matchMedia` independently) -- `--ai-transition-duration-normal`
+ * `matchMedia` independently) -- `--ai-duration-normal`
  * already collapses to `0s` under `reducedMotion: 'always'`/
  * `preset: 'none'` (`animation.tsx`'s own `getAnimationVariables`), so
  * this is the single source of truth every other themed transition in
@@ -320,7 +320,7 @@ function stripIds(root: HTMLElement): void {
  * turning single-match `getByText` queries into multi-match failures.
  */
 function isMotionReduced(el: HTMLElement): boolean {
-  const duration = getComputedStyle(el).getPropertyValue('--ai-transition-duration-normal').trim();
+  const duration = getComputedStyle(el).getPropertyValue('--ai-duration-normal').trim();
   if (duration === '') return true;
   const numeric = parseFloat(duration);
   return Number.isNaN(numeric) ? true : numeric === 0;

@@ -1,3 +1,4 @@
+'use client';
 import { Button, EmptyState, Skeleton, Tooltip } from '#toolcrib';
 import useFeedStore from '../store';
 import { useHashRoute, openArticle } from '../hashRoute';

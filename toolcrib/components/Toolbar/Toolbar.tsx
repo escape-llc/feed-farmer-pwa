@@ -1,23 +1,16 @@
 'use client';
 
-/* eslint-disable react-hooks/rules-of-hooks -- Toolbar.Left/.Center/.Right/.Separator
-   below are real components (the documented Component.Slot = (props) => {...}
-   pattern this repo's AGENTS.md manifest section describes for slot discovery),
-   each calling useContext internally. The lint rule's naming heuristic only
-   recognizes a bare PascalCase identifier as a valid component/hook name, not a
-   `Toolbar.Left =` assignment target, so it misreads these as plain non-component
-   functions calling hooks illegally. Confirmed false positive, not a real bug --
-   these render and test correctly today. Scoped to just this one rule for this
-   file; every other react-hooks rule still applies normally. */
 import React, { type ReactNode, createContext, useContext } from 'react';
 import { Toolbar as BaseToolbar } from '@base-ui/react/toolbar';
 import { type PaddingMode, resolvePadding } from '../../theme/padding';
 import { type MarginMode } from '../../theme/margin';
 import { type CornerRadiusMode, resolveRadius } from '../../theme/radius';
-import { type StyleFreeAttributes } from '../../theme/safeProps';
-import { getSparseVariables } from '../../theme/slice';
-import { ToolbarThemeSlice, type ToolbarSliceState } from './ToolbarSlice';
+import { type StyleFreeAttributes, type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { toolbarGrouped, type ToolbarSlicePatch } from './ToolbarSlice';
 import { Button, type ButtonProps } from '../Form/FormComponents';
+import { TooltipGroup } from '../Tooltip/Tooltip';
 
 /**
  * Not exported — purely internal plumbing so `Toolbar.Left`/`.Center`/
@@ -27,7 +20,7 @@ import { Button, type ButtonProps } from '../Form/FormComponents';
  * shape `StyleDomainContext`/`LayoutDomainContext` already use elsewhere in
  * the toolkit for this exact kind of parent-configures-descendants need.
  */
-const ToolbarOrientationContext = createContext<'horizontal' | 'vertical'>('horizontal');
+const ToolbarOrientationContext = /* @__PURE__ */ createContext<'horizontal' | 'vertical'>('horizontal');
 
 /**
  * Props for the `<Toolbar>` horizontal container.
@@ -56,7 +49,7 @@ export interface ToolbarProps extends Omit<StyleFreeAttributes<HTMLDivElement>, 
    */
   orientation?: 'horizontal' | 'vertical';
   /** Per-instance override for the gap within each slot (`Toolbar.Left`/`.Center`/`.Right`). */
-  overrides?: Partial<ToolbarSliceState>;
+  overrides?: ToolbarSlicePatch;
 }
 
 /** Props for Toolbar slot sub-components (`Toolbar.Left`, `Toolbar.Center`, `Toolbar.Right`). */
@@ -64,19 +57,11 @@ export interface ToolbarSlotProps extends StyleFreeAttributes<HTMLDivElement> {
   children: ReactNode;
 }
 
-/**
- * @manifest Horizontal action bar with left/center/right slot areas
- * @manifestCategory Layout Primitives
- * @manifestChildren Toolbar.Left, Toolbar.Center, Toolbar.Right, Toolbar.Button, Toolbar.Separator
- */
-export const Toolbar: React.FC<ToolbarProps> & {
-  Left: React.FC<ToolbarSlotProps>;
-  Center: React.FC<ToolbarSlotProps>;
-  Right: React.FC<ToolbarSlotProps>;
-  Button: React.ForwardRefExoticComponent<ButtonProps & React.RefAttributes<HTMLButtonElement>>;
-  Separator: React.FC<{}>;
-} = ({ children, paddingMode, marginMode, cornerRadiusMode, orientation = 'horizontal', overrides, ...props }) => {
-  const toolbarVars = getSparseVariables(ToolbarThemeSlice, overrides ?? {});
+/** Props for the `<Toolbar.Separator>` slot. */
+export interface ToolbarSeparatorProps extends DataAttributes {}
+
+const ToolbarRoot: React.FC<ToolbarProps> = ({ children, paddingMode, marginMode, cornerRadiusMode, orientation = 'horizontal', overrides, ...props }) => {
+  const { vars: toolbarVars, groups: overriddenGroups } = useInstanceScopedOverrides(toolbarGrouped, overrides);
   return (
     // Base UI's Toolbar.Root: a div with role="toolbar" plus the roving-focus
     // context that `Toolbar.Button` below participates in.
@@ -94,18 +79,24 @@ export const Toolbar: React.FC<ToolbarProps> & {
         justifyContent: 'space-between',
         width: '100%',
         boxSizing: 'border-box',
-        gap: 'var(--ai-margin-gap, 0.875rem)',
+        gap: 'var(--ai-margin-gap)',
         padding: paddingMode ? resolvePadding(paddingMode, 'sm') : undefined,
-        borderRadius: cornerRadiusMode ? resolveRadius(cornerRadiusMode) : undefined,
+        ...(cornerRadiusMode ? cornerRadius(resolveRadius(cornerRadiusMode)) : {}),
         ...toolbarVars,
       }}
     >
-      <ToolbarOrientationContext.Provider value={orientation}>{children}</ToolbarOrientationContext.Provider>
+      {/* Tooltips anywhere in the toolbar form one group (#739): sweeping
+          across icon buttons opens each tooltip instantly after the first. */}
+      <ToolbarOrientationContext.Provider value={orientation}>
+        <InstanceOverrideScope sliceId={toolbarGrouped.id} groups={overriddenGroups}>
+          <TooltipGroup>{children}</TooltipGroup>
+        </InstanceOverrideScope>
+      </ToolbarOrientationContext.Provider>
     </BaseToolbar.Root>
   );
 };
 
-Toolbar.Left = ({ children, ...props }) => {
+const ToolbarLeft: React.FC<ToolbarSlotProps> = ({ children, ...props }) => {
   const orientation = useContext(ToolbarOrientationContext);
   return (
     <div
@@ -114,7 +105,7 @@ Toolbar.Left = ({ children, ...props }) => {
         display: 'flex',
         flexDirection: orientation === 'vertical' ? 'column' : 'row',
         alignItems: 'center',
-        gap: 'var(--ai-toolbar-slot-gap, 0.5rem)',
+        gap: 'var(--ai-toolbar-slot-gap)',
         justifyContent: 'flex-start',
         flexShrink: 0,
       }}
@@ -124,7 +115,7 @@ Toolbar.Left = ({ children, ...props }) => {
   );
 };
 
-Toolbar.Center = ({ children, ...props }) => {
+const ToolbarCenter: React.FC<ToolbarSlotProps> = ({ children, ...props }) => {
   const orientation = useContext(ToolbarOrientationContext);
   return (
     <div
@@ -133,7 +124,7 @@ Toolbar.Center = ({ children, ...props }) => {
         display: 'flex',
         flexDirection: orientation === 'vertical' ? 'column' : 'row',
         alignItems: 'center',
-        gap: 'var(--ai-toolbar-slot-gap, 0.5rem)',
+        gap: 'var(--ai-toolbar-slot-gap)',
         justifyContent: 'center',
         flex: 1,
       }}
@@ -143,7 +134,7 @@ Toolbar.Center = ({ children, ...props }) => {
   );
 };
 
-Toolbar.Right = ({ children, ...props }) => {
+const ToolbarRight: React.FC<ToolbarSlotProps> = ({ children, ...props }) => {
   const orientation = useContext(ToolbarOrientationContext);
   return (
     <div
@@ -152,7 +143,7 @@ Toolbar.Right = ({ children, ...props }) => {
         display: 'flex',
         flexDirection: orientation === 'vertical' ? 'column' : 'row',
         alignItems: 'center',
-        gap: 'var(--ai-toolbar-slot-gap, 0.5rem)',
+        gap: 'var(--ai-toolbar-slot-gap)',
         justifyContent: 'flex-end',
         flexShrink: 0,
         // 'auto' margin consumes leftover space along the flex container's
@@ -182,7 +173,7 @@ Toolbar.Right = ({ children, ...props }) => {
  * ref with its own internal one, so both the outer Tooltip and the
  * roving-focus group get a working ref to the same real `<button>` node.
  */
-Toolbar.Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ children, ...buttonProps }, ref) => (
+const ToolbarButton = /* @__PURE__ */ React.forwardRef<HTMLButtonElement, ButtonProps>(({ children, ...buttonProps }, ref) => (
   <BaseToolbar.Button render={<Button {...buttonProps}>{children}</Button>} ref={ref} />
 ));
 
@@ -197,22 +188,37 @@ Toolbar.Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ children, .
  * skip-on-navigate behavior), but that's a structural reason, not a reason
  * for the thickness *value* to diverge from the rest of the toolkit.
  */
-Toolbar.Separator = () => {
+const ToolbarSeparator: React.FC<ToolbarSeparatorProps> = props => {
   const orientation = useContext(ToolbarOrientationContext);
-  const thickness = 'var(--ai-separator-thickness, 0.0625rem)';
+  const thickness = 'var(--ai-separator-thickness)';
   return (
     <BaseToolbar.Separator
+      {...pickDataAttributes(props)}
       style={
         orientation === 'vertical'
-          ? { height: thickness, width: '100%', background: 'var(--ai-border, #e5e7eb)', margin: '0.125rem 0', flexShrink: 0 }
-          : { width: thickness, alignSelf: 'stretch', background: 'var(--ai-border, #e5e7eb)', margin: '0 0.125rem', flexShrink: 0 }
+          ? { height: thickness, width: '100%', background: 'var(--ai-color-border)', margin: '0.125rem 0', flexShrink: 0 }
+          : { width: thickness, alignSelf: 'stretch', background: 'var(--ai-color-border)', margin: '0 0.125rem', flexShrink: 0 }
       }
     />
   );
 };
 
-Toolbar.Left.displayName = 'Toolbar.Left';
-Toolbar.Center.displayName = 'Toolbar.Center';
-Toolbar.Right.displayName = 'Toolbar.Right';
-Toolbar.Button.displayName = 'Toolbar.Button';
-Toolbar.Separator.displayName = 'Toolbar.Separator';
+/**
+ * @manifest Horizontal action bar with left/center/right slot areas
+ * @manifestCategory Layout Primitives
+ * @manifestChildren Toolbar.Left, Toolbar.Center, Toolbar.Right, Toolbar.Button, Toolbar.Separator
+ */
+export const Toolbar: React.FC<ToolbarProps> & {
+  Left: React.FC<ToolbarSlotProps>;
+  Center: React.FC<ToolbarSlotProps>;
+  Right: React.FC<ToolbarSlotProps>;
+  Button: React.ForwardRefExoticComponent<ButtonProps & React.RefAttributes<HTMLButtonElement>>;
+  Separator: React.FC<ToolbarSeparatorProps>;
+} = /* @__PURE__ */ Object.assign(ToolbarRoot, {
+  Left: /* @__PURE__ */ Object.assign(ToolbarLeft, { displayName: 'Toolbar.Left' }),
+  Center: /* @__PURE__ */ Object.assign(ToolbarCenter, { displayName: 'Toolbar.Center' }),
+  Right: /* @__PURE__ */ Object.assign(ToolbarRight, { displayName: 'Toolbar.Right' }),
+  Button: /* @__PURE__ */ Object.assign(ToolbarButton, { displayName: 'Toolbar.Button' }),
+  Separator: /* @__PURE__ */ Object.assign(ToolbarSeparator, { displayName: 'Toolbar.Separator' }),
+  displayName: 'Toolbar',
+});

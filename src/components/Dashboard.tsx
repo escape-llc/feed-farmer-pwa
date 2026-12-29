@@ -1,3 +1,4 @@
+'use client';
 import { CardSimple, Card, Badge, Separator, Button, Grid, EmptyState, Skeleton } from '#toolcrib';
 import useFeedStore from '../store';
 import { openArticle } from '../hashRoute';

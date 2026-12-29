@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "toolcrib",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "description": "Per-category slice of component-manifest.json's \"components\" array (category: Layout Primitives), for on-demand detail without loading the full manifest. See component-manifest.json for themeSystem/zIndexScale/eventBus and cross-category data.",
   "category": "Layout Primitives",
   "components": [
@@ -46,7 +46,7 @@
           "description": "Padding, using the same global padding token scale (`--ai-padding-*`) every other component's own padding resolves through."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Per-instance override for which padding density scale `padding` resolves against (compact/normal/spacious) — same `PaddingMode` every other component's own `paddingMode` prop uses."
         },
         "radius": {
@@ -55,13 +55,18 @@
           "description": "Corner radius, using the same global radius token scale (`--ai-radius-*`) every other component's own radius resolves through."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Per-instance override for which radius scale `radius` resolves against (sharp/subtle/rounded/pill) — same `CornerRadiusMode` every other component's own `cornerRadiusMode` prop uses."
         },
         "border": {
           "type": "boolean",
           "default": "false",
           "description": "Themed hairline border."
+        },
+        "edge": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Status edge: a thick (0.25rem) inline-start border in the subtheme's border colour, for callouts. Ignored unless a subtheme resolves. Works with or without `border`; with it, the other sides stay hairline."
         },
         "subtheme": {
           "type": "'error' | 'success' | 'warning' | 'info'",
@@ -90,7 +95,7 @@
           "description": "Gap between children. Named tokens map to theme spacing scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin/gap using the theme margin token scale."
         },
         "squareCorners": {
@@ -121,12 +126,17 @@
           "description": "Gap between grid cells."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin/gap using the theme margin token scale."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
+        },
+        "absorb": {
+          "type": "boolean",
+          "default": "false",
+          "description": "A row of containers directly inside a `Card.Content` or `AppShell.Sidebar` (surface mode): its direct child containers\n(Cards, DataTables) span the part's full width like a container that is the part's own child. Sets the gap to 0.\nA wrapper element between the row and a container loses the effect."
         }
       },
       "category": "Layout Primitives",
@@ -143,7 +153,7 @@
         },
         "align": {
           "type": "'start' | 'center' | 'end' | 'stretch'",
-          "default": "'stretch' (VStack) or 'center' (HStack)",
+          "default": "'center'",
           "description": "Cross-axis alignment."
         },
         "justify": {
@@ -152,21 +162,26 @@
           "description": "Main-axis distribution."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (affects gap sizing)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "wrap": {
           "type": "boolean",
           "default": "false",
           "description": "Allow children to wrap onto multiple lines instead of overflowing/shrinking."
+        },
+        "absorb": {
+          "type": "boolean",
+          "default": "false",
+          "description": "A row of containers directly inside a `Card.Content` or `AppShell.Sidebar` (surface mode): its direct child containers\n(Cards, DataTables) span the part's full width like a container that is the part's own child. Sets the gap to 0; give\nthe Cards `layout=\"auto\"` so they fill the row. A wrapper element between the row and a container loses the effect."
         }
       },
       "category": "Layout Primitives",
@@ -187,7 +202,7 @@
           "description": "Purely presentational (true) vs. a semantic content boundary announced\nto assistive tech (false)."
         },
         "overrides": {
-          "type": "Partial<SeparatorSliceState>",
+          "type": "SeparatorSlicePatch",
           "description": "Per-instance override for line thickness."
         }
       },
@@ -228,7 +243,7 @@
           "description": "Identity color (`primary`/`secondary`) for the text. Ignored if a subtheme resolves; wins over `tone`."
         },
         "overrides": {
-          "type": "Partial<TextSliceState>",
+          "type": "TextSlicePatch",
           "description": "Per-instance override for the size ramp (`scale`)."
         },
         "id": {
@@ -246,8 +261,9 @@
       },
       "constraints": "`as` is `'p'` or `'span'` only. Sets no margin; space paragraphs with `<VStack gap>`. Headings, labels and links have their own components",
       "category": "Layout Primitives",
-      "antiPatternAvoid": "A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-text-secondary)' }}>` or a styled `<span>` for secondary text",
+      "antiPatternAvoid": "A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-color-text-muted)' }}>` or a styled `<span>` for secondary text",
       "antiPatternInstead": "`<Text size=\"sm\" tone=\"secondary\">`, or `<Text as=\"span\" ...>` inline",
+      "antiPatternDetect": "Grep for `<p style=` and `<span style=` carrying `fontSize` or a `color`; read each match",
       "description": "Themed paragraph or inline text: size, tone, weight and status color from theme tokens, never literal styles"
     },
     {
@@ -273,11 +289,11 @@
             "description": "Button size controlling padding and font-size."
           },
           "paddingMode": {
-            "type": "'compact' | 'normal' | 'spacious'",
+            "type": "PaddingMode",
             "description": "Override padding using the theme padding token scale."
           },
           "cornerRadiusMode": {
-            "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+            "type": "CornerRadiusMode",
             "description": "Override corner radius using the theme radius token scale."
           },
           "leadingIcon": {
@@ -301,7 +317,7 @@
             "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
           },
           "overrides": {
-            "type": "Partial<ButtonSliceState>",
+            "type": "ButtonSlicePatch",
             "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
           }
         }
@@ -311,15 +327,15 @@
       },
       "props": {
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (unused, reserved)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "orientation": {
@@ -328,7 +344,7 @@
           "description": "Arrow-key axis for the roving-tabindex group the toolbar root\nestablishes. Only affects children rendered via `<Toolbar.Button>` —\narbitrary children (a plain `<Button>`, a `<Select>`, a `<Tooltip>`\ntrigger) never joined the group in the first place, so they keep normal\ntab order regardless of this setting."
         },
         "overrides": {
-          "type": "Partial<ToolbarSliceState>",
+          "type": "ToolbarSlicePatch",
           "description": "Per-instance override for the gap within each slot (`Toolbar.Left`/`.Center`/`.Right`)."
         }
       },
@@ -353,7 +369,7 @@
         },
         "borderRadius": {
           "type": "string",
-          "default": "'var(--ai-radius-md, 0.375rem)'",
+          "default": "'var(--ai-radius-md)'",
           "description": "Override border radius for the outer corners."
         }
       },
@@ -387,15 +403,15 @@
           "description": "Main-axis distribution."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override margin using the theme margin token scale (affects gap sizing)."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "wrap": {

@@ -1,3 +1,4 @@
+'use client';
 import { useEffect, useState } from 'react';
 import {
   AppShell,
@@ -56,7 +57,7 @@ export default function App() {
       <AppShell.Header>
         <Toolbar>
           <Toolbar.Left>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, fontSize: '1rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 'var(--ai-font-weight-semibold)', fontSize: '1rem' }}>
               🌾 Feed Farmer
             </span>
           </Toolbar.Left>

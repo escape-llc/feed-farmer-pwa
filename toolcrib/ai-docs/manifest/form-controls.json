@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "toolcrib",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "description": "Per-category slice of component-manifest.json's \"components\" array (category: Form Controls), for on-demand detail without loading the full manifest. See component-manifest.json for themeSystem/zIndexScale/eventBus and cross-category data.",
   "category": "Form Controls",
   "components": [
@@ -20,11 +20,11 @@
           "description": "Button size controlling padding and font-size."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "leadingIcon": {
@@ -48,10 +48,15 @@
           "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
         },
         "overrides": {
-          "type": "Partial<ButtonSliceState>",
+          "type": "ButtonSlicePatch",
           "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled"
+      ],
       "category": "Form Controls",
       "description": "Styled button with five variants, three sizes, subtheme colouring, and icon slots"
     },
@@ -61,7 +66,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name included in emitted `calendar:changed` events."
+          "description": "Field name, auto-inherited from parent `<FormField>` if omitted; inside a `<Form>` the selection is bound to it. Also included in emitted `calendar:changed` events."
         },
         "value": {
           "type": "CalendarDate | null",
@@ -85,7 +90,11 @@
         },
         "isDisabled": {
           "type": "boolean",
-          "description": "If true, the whole calendar is non-interactive."
+          "description": "If true, the whole calendar is non-interactive. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the calendar invalid; inside a `<Form>` it follows the field's error."
         },
         "locale": {
           "type": "string",
@@ -93,13 +102,13 @@
           "description": "BCP 47 locale tag controlling month/day names, week start day, and\ndate-grid layout. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default (not just a\nprovider's presence) is what actually prevents an SSR hydration\nmismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
-          "description": "Per-instance override for grid cell size. `overrides.cellSize` wins over `size` below if both are set."
+          "type": "DatePickerSlicePatch",
+          "description": "Per-instance override for grid cell size. `overrides.cell` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
-          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same scale as `overrides.cellSize` and scales the month heading's font size."
+          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same scale as `overrides.cell` and scales the month heading's font size."
         },
         "aria-label": {
           "type": "string",
@@ -108,11 +117,24 @@
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll month-grid calendar math (day-of-week offsets, leap years, month-length edge cases)",
       "antiPatternInstead": "Use `<Calendar>` with `@internationalized/date` values — timezone/DST/locale correctness is exactly what that dependency exists to guarantee",
+      "antiPatternDetect": "Grep for `getDay()`, `getDaysInMonth`, `new Date(year, month + 1, 0)` and hand-built month grids; read each match",
       "description": "Month grid for selecting a single date, built on React Aria Components"
     },
     {
@@ -141,7 +163,7 @@
           "description": "Change handler. Receives the new boolean value directly, like `<Switch>`'s."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance size override. Shared with `<Switch>`."
         },
         "squareCorners": {
@@ -152,8 +174,25 @@
           "type": "boolean",
           "default": "false",
           "description": "Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Boolean checkbox bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable checkbox element"
     },
@@ -194,6 +233,14 @@
           "type": "string",
           "description": "Accessible name when there is no visible label."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "direction": {
           "type": "'horizontal' | 'vertical'",
           "default": "'vertical'",
@@ -209,13 +256,23 @@
           "description": "Control size, standardized with `<Button>` and every other sized control: the option label's font size."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance checkbox size override. Shared with `<Checkbox>`/`<Switch>`."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "N separate `<Checkbox>`es plus hand-written code to fold them into one array field",
       "antiPatternInstead": "`<CheckboxGroup options={[...]} maxSelected={3} />` inside a `<FormField>`; the Form value is the array of checked values",
+      "antiPatternDetect": "Grep for several `<Checkbox>`es in one component whose changes are folded into one array with `includes`/`filter`; read each match",
       "description": "Group of checkboxes bound to one array-valued field (`string[]`), data-driven, with optional `maxSelected`"
     },
     {
@@ -238,6 +295,10 @@
         "aria-label": {
           "type": "string",
           "description": "Accessible name announced by screen readers. Only needed when this\n`Combobox` isn't inside a `<FormField label=\"...\">` -- the `<label\nhtmlFor>` that renders provides the accessible name already in that\ncase, the same way it does for `Input`/`Select`/`Slider`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
         },
         "aria-labelledby": {
           "type": "string",
@@ -292,7 +353,7 @@
           "description": "Message shown when no options match."
         },
         "overrides": {
-          "type": "Partial<ComboboxSliceState>",
+          "type": "ComboboxSlicePatch",
           "description": "Per-instance overrides for input padding and item density. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -303,8 +364,21 @@
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Filterable text input with a listbox, supporting client-side or async search and single/multi selection, bound to Form context"
     },
@@ -350,7 +424,7 @@
           "description": "BCP 47 locale tag. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default (not just a\nprovider's presence) is what actually prevents an SSR hydration\nmismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
+          "type": "DatePickerSlicePatch",
           "description": "Per-instance override for the calendar popover's grid cell size."
         },
         "size": {
@@ -366,14 +440,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll a date-field + calendar popover, or pass a raw JS `Date` into a custom date input",
       "antiPatternInstead": "Use `<DatePicker>` with an `@internationalized/date` `CalendarDate` value — timezone/DST/locale correctness is exactly what that dependency exists to guarantee",
+      "antiPatternDetect": "Grep for `<input type=\"date\">` (also covered by lint rule `prefer-toolcrib-component`) and for a raw `Date` passed as a picker value; read each match",
       "description": "Date field + calendar popover, hosted in `<Popup>` (not React Aria's own popover), built on React Aria Components"
     },
     {
@@ -418,7 +510,7 @@
           "description": "BCP 47 locale tag. Fixed, not browser-auto-detected -- see\n`<TimeField>`'s own doc for why an explicit default prevents an SSR\nhydration mismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
+          "type": "DatePickerSlicePatch",
           "description": "Per-instance override for the calendar popover's grid cell size."
         },
         "size": {
@@ -434,14 +526,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Pair two `<DatePicker>`s for a date range and hand-validate that the end isn't before the start",
       "antiPatternInstead": "Use `<DateRangePicker>` — one Form-bound `{ start, end }` value, with the calendar enforcing start/end ordering as you pick",
+      "antiPatternDetect": "Grep for two date pickers or two date inputs side by side with a check that the end is not before the start; read each match",
       "description": "Start/end date fields + a range calendar popover, hosted in `<Popup>`, built on React Aria Components"
     },
     {
@@ -464,7 +574,7 @@
           "description": "Gap between the fields."
         },
         "marginMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "MarginMode",
           "description": "Override the gap using the theme margin token scale."
         }
       },
@@ -516,13 +626,13 @@
           "description": "Fired whenever the accepted file list changes (add, remove, or status change)."
         },
         "overrides": {
-          "type": "Partial<FileUploadSliceState>",
+          "type": "FileUploadSlicePatch",
           "description": "Per-instance override for dropzone padding density. `overrides.density` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
-          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same `density` scale as `overrides.density` (`sm`→`'compact'`, `md`→`'normal'`, `lg`→`'spacious'`) and scales the dropzone's own label text."
+          "description": "Control size, standardized with `<Button>` and every other sized control — maps onto the same step of `overrides.density` (`sm`→`'sm'`, `md`→`'md'`, `lg`→`'lg'`) and scales the dropzone's own label text."
         },
         "squareCorners": {
           "type": "SquareCornerOption",
@@ -532,11 +642,28 @@
           "type": "string",
           "description": "Accessible name for the dropzone. Only needed outside a `<FormField label>`, whose label names it already."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names the dropzone. Used instead of the inherited `<FormField>` label when set."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Drag-and-drop file picker with per-file progress and image thumbnails, bound to Form context"
     },
@@ -580,6 +707,7 @@
       "category": "Form Controls",
       "antiPatternAvoid": "Write `register()` or `onChange` boilerplate for form fields",
       "antiPatternInstead": "Nest `<Input>`, `<Select>`, etc. inside `<FormField name=\"...\">` — binding is automatic",
+      "antiPatternDetect": "Grep for `register(` and `onChange` handlers that copy a field value into form state; read each match",
       "description": "Zod 4 schema-driven form. Controls bind via context — no register() or onChange boilerplate"
     },
     {
@@ -588,7 +716,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name to show the error for. Omit for a summary error banner."
+          "description": "Field name to show the error for. Omit for a summary error banner, which is also where a whole-form `.refine()` error (one with no `path`) appears."
         }
       },
       "category": "Form Controls",
@@ -624,11 +752,11 @@
           "description": "Field name. Auto-inherited from parent `<FormField>` if omitted."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "overrides": {
-          "type": "Partial<InputSliceState> & { subtheme?: SubthemeName }",
+          "type": "InputSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for padding and border width. Shared with `<Textarea>`. Only applies at the default `size=\"md\"` — `sm`/`lg` resolve through the shared control padding scale instead, so they line up with a `sm`/`lg` `<Button>` in the same `<UIGroup>`."
         },
         "squareCorners": {
@@ -662,8 +790,23 @@
           "type": "boolean",
           "default": "true",
           "description": "For `type=\"password\"`: show an eye toggle that reveals the typed value.\nThe toggle keeps a fixed accessible name (locale `input.showPassword`)\nand reports its state via `aria-pressed`. Ignored for other types."
+        },
+        "font": {
+          "type": "'sans' | 'mono'",
+          "default": "'sans'",
+          "description": "Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for identifiers, codes and similar; `'sans'` leaves the control's usual font."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Text input bound to Form context, with optional leading/trailing sections (icon or affix text inside the border), a clear button, and a password reveal toggle"
     },
@@ -672,7 +815,7 @@
       "import": "import { Label } from '#toolcrib'",
       "props": {
         "overrides": {
-          "type": "Partial<LabelSliceState>",
+          "type": "LabelSlicePatch",
           "description": "Per-instance override for the label's font weight and gap (when wrapping a control plus its own text)."
         }
       },
@@ -699,11 +842,31 @@
         },
         "selectedValues": {
           "type": "string[]",
-          "description": "Values currently selected."
+          "description": "Values currently selected (controlled). Omit it to let the Listbox own\nits selection: inside a `<Form>` the selection is bound to the field\n(`name`, or the surrounding `<FormField>`'s), submitting a string, or a\nstring array when `multiSelectable`; outside one it is kept internally.\nCombobox and Select pass it, so their popup lists never bind."
+        },
+        "name": {
+          "type": "string",
+          "description": "Field name for the bound selection. Auto-inherited from parent `<FormField>` if omitted. Ignored when `selectedValues` is passed."
+        },
+        "defaultValue": {
+          "type": "string | string[]",
+          "description": "Initial selection when `selectedValues` is omitted: a value, or values when `multiSelectable`."
+        },
+        "disabled": {
+          "type": "boolean",
+          "default": "false",
+          "description": "If true, no option can be chosen. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the bound selection invalid; inside a `<Form>` it follows the field's error."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         },
         "onSelect": {
           "type": "(option: ListboxOptionData) => void",
-          "required": true,
           "description": "Called when an option is chosen (via `mousedown`, so a fast pointer-down-then-drag selects correctly, matching native listbox feel — and before an input's own `blur` would otherwise run). Never called for a `disabled` option."
         },
         "loading": {
@@ -727,7 +890,7 @@
         },
         "itemPadding": {
           "type": "string",
-          "default": "'var(--ai-padding-sm, 0.4375rem 0.75rem)'",
+          "default": "'var(--ai-padding-sm)'",
           "description": "Per-option-row padding. Pass a caller's own themed CSS variable reference (e.g. Combobox passes `var(--ai-combobox-item-padding, ...)`) to keep density theme-consistent with the rest of that caller's own UI."
         },
         "size": {
@@ -745,6 +908,14 @@
         }
       },
       "constraints": "Purely presentational — owns no keyboard-navigation state; the caller drives `activeIndex` and reads back `${id}-option-${index}` for its own `aria-activedescendant`",
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Keyboard-navigable, controlled option list — extracted from Combobox's own hand-built listbox, now usable standalone"
     },
@@ -810,6 +981,14 @@
           "type": "string",
           "description": "Accessible name when no visible `label` is rendered. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, referencing an existing visible label's id. Ignored if `label` is set."
@@ -819,9 +998,19 @@
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s identical prop."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "`<Input type=\"number\">` plus hand-rolled +/- buttons, clamping and `Intl.NumberFormat` display",
       "antiPatternInstead": "`<NumberField min={0} max={99} formatOptions={{ style: 'currency', currency: 'USD' }} />` — inside a `<Form>` it stores a real `number`",
+      "antiPatternDetect": "Grep for `type=\"number\"` and `Intl.NumberFormat` next to hand-written +/- buttons or clamping (`Math.min`/`Math.max` on an input value); read each match",
       "description": "Numeric input with −/+ steppers, min/max clamping, step snapping, arrow/PageUp/PageDown keys and locale-aware currency/percent/unit formatting, built on React Aria Components"
     },
     {
@@ -870,6 +1059,14 @@
           "type": "string",
           "description": "Accessible name for the group when there is no visible label."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "disabled": {
           "type": "boolean",
           "description": "If true, the field is non-interactive."
@@ -880,9 +1077,19 @@
           "description": "Control size, standardized with `<Input>` and every other sized control."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "A row of hand-rolled single-character `<input>`s with manual focus moving, paste splitting and keyboard handling",
       "antiPatternInstead": "`<OTPField length={6} onComplete={verify} />` inside a `<FormField>`; the Form value is the code as one string",
+      "antiPatternDetect": "Grep for a row of single-character inputs (`maxLength={1}`) with focus moving to the next input via refs; read each match",
       "description": "One-time code / PIN input: one cell per character with auto-advance, backspace-to-previous, paste distribution and SMS autofill (`autocomplete=\"one-time-code\"`), bound to a Form as one string"
     },
     {
@@ -925,6 +1132,7 @@
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll page-index math (clamping, prev/next, page-size resets)",
       "antiPatternInstead": "Use `<Pagination>` — same controlled/uncontrolled `page`/`defaultPage`/`onPageChange` contract as `<DataTable>`'s own paging",
+      "antiPatternDetect": "Grep for `pageSize`/`page` state with hand-written clamping (`Math.min`/`Math.max`) and prev/next buttons; read each match",
       "description": "Page-number navigation control with Prev/Next, built on `<Button>` and shared page-index math with `<DataTable>`"
     },
     {
@@ -982,7 +1190,7 @@
           "description": "If true, all options are disabled."
         },
         "overrides": {
-          "type": "Partial<RadioGroupSliceState>",
+          "type": "RadioGroupSlicePatch",
           "description": "Per-instance overrides for option spacing and radio dot size. `overrides.dotSize` wins over `size` below if both are set."
         },
         "size": {
@@ -994,11 +1202,28 @@
           "type": "string",
           "description": "Accessible name for the group. Only needed outside a `<FormField label>`, whose label names it already."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names the group. Used instead of the inherited `<FormField>` label when set."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Single-select radio control bound to Form context, data-driven or compositional"
     },
@@ -1008,7 +1233,7 @@
       "props": {
         "name": {
           "type": "string",
-          "description": "Field name included in emitted `rangecalendar:changed` events."
+          "description": "Field name, auto-inherited from parent `<FormField>` if omitted; inside a `<Form>` the selection is bound to it. Also included in emitted `rangecalendar:changed` events."
         },
         "value": {
           "type": "CalendarDateRange | null",
@@ -1032,7 +1257,11 @@
         },
         "isDisabled": {
           "type": "boolean",
-          "description": "If true, the whole calendar is non-interactive."
+          "description": "If true, the whole calendar is non-interactive. Also set by an enclosing `<Fieldset disabled>`."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the calendar invalid; inside a `<Form>` it follows the field's error."
         },
         "locale": {
           "type": "string",
@@ -1040,8 +1269,8 @@
           "description": "BCP 47 locale tag controlling month/day names, week start day, and\ndate-grid layout. Fixed, not browser-auto-detected -- see `<TimeField>`'s\nown doc for why an explicit default prevents an SSR hydration mismatch."
         },
         "overrides": {
-          "type": "Partial<DatePickerSliceState>",
-          "description": "Per-instance override for grid cell size. `overrides.cellSize` wins over `size` below if both are set."
+          "type": "DatePickerSlicePatch",
+          "description": "Per-instance override for grid cell size. `overrides.cell` wins over `size` below if both are set."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
@@ -1055,11 +1284,24 @@
         "aria-labelledby": {
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Build a date range from two separate `<Calendar>`s with hand-written \"end must be after start\" logic",
       "antiPatternInstead": "Use `<RangeCalendar>` (or `<DateRangePicker>` for a field + popover) — one grid, start/end ordering and keyboard range selection handled for you",
+      "antiPatternDetect": "Grep for two calendars paired with end-after-start comparison logic; read each match",
       "description": "Month grid for selecting an inclusive range of dates (click the start, then the end), built on React Aria Components"
     },
     {
@@ -1121,16 +1363,42 @@
           "type": "string",
           "description": "Accessible name for the control as a whole. Only needed outside a\n`<FormField label=\"...\">`. Each thumb's name combines this (or the\nFormField's label) with its own suffix — \"Price, Minimum\" / \"Price,\nMaximum\" — since two thumbs can't share one `<label htmlFor>`."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message. Applied to both thumbs."
+        },
         "thumbLabels": {
           "type": "[string, string]",
           "default": "the locale's `rangeSlider.minimum` / `rangeSlider.maximum`",
           "description": "Per-thumb name suffixes."
         },
+        "orientation": {
+          "type": "'horizontal' | 'vertical'",
+          "default": "'horizontal'",
+          "description": "Direction of travel. A vertical slider fills the height of its container\n(give the parent a height) and is 1.25rem wide; arrow keys follow the\norientation."
+        },
+        "getAriaValueText": {
+          "type": "(value: number, index: number) => string",
+          "description": "Sets each thumb's spoken value (`aria-valuetext`) from its numeric value and\nindex (0 = lower, 1 = upper), e.g. to add a unit: `(v) => `$${v}``.\nWithout it each thumb announces the plain number."
+        },
         "overrides": {
-          "type": "Partial<SliderSliceState>",
-          "description": "Per-instance overrides for track height and thumb size. Shared with `<Slider>`."
+          "type": "SliderSlicePatch",
+          "description": "Per-instance overrides for track height, thumb size and shape, and detent ticks. Shared with `<Slider>`."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Two-thumb range control (lower/upper bound) built on Base UI Slider, styled identically to Slider"
     },
@@ -1146,6 +1414,14 @@
           "type": "string",
           "default": "'Rating'",
           "description": "Accessible name for the control's radiogroup, for a screen-reader user\nwho otherwise has no visual context for what's being rated (e.g. no\nexternal heading/label already associated with it). `name` is never\nused for this -- it's an internal field identifier for emitted events,\nnot human-readable text."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         },
         "value": {
           "type": "number",
@@ -1175,14 +1451,30 @@
           "default": "false",
           "description": "Renders a non-interactive display instead of a collecting control —\nfor showing an existing (possibly fractional, e.g. an average) rating\nrather than gathering one. `value` may be fractional in this mode; the\nicon at a fractional position renders partially filled."
         },
+        "disabled": {
+          "type": "boolean",
+          "default": "false",
+          "description": "If true, the stars can't be changed. Also set by an enclosing `<Fieldset disabled>`."
+        },
         "overrides": {
-          "type": "Partial<RatingSliceState>",
+          "type": "RatingSlicePatch",
           "description": "Per-instance overrides for icon size and gap."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Build a row of clickable star `<span>`s with manual hover/click state for a rating input",
       "antiPatternInstead": "Use `<Rating>` — built on a Base UI radio group, inherits real keyboard operability and `aria-checked` semantics instead of approximating them",
+      "antiPatternDetect": "Grep for a row of star characters or icons mapped from an array with hover/click state; read each match",
       "description": "Star rating control built on a Base UI radio group, or a read-only fractional-fill display"
     },
     {
@@ -1206,6 +1498,14 @@
           "type": "string",
           "description": "Accessible name for the trigger. Only needed when this `Select` isn't\ninside a `<FormField label=\"...\">` — the `<label htmlFor>` that\nrenders provides the accessible name already in that case, the same\nway it does for `Input`/`Slider`/`Combobox`. Unlike those, `Select`\nhad no such escape hatch until this was added — a real gap for any\nstandalone (non-`FormField`) usage, the trigger's own selected-value\ntext notwithstanding (a combobox takes its name from a label, not from\nthe value it displays)."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "options": {
           "type": "SelectOptionData[]",
           "required": true,
@@ -1228,7 +1528,7 @@
           "description": "If true, the select is non-interactive."
         },
         "overrides": {
-          "type": "Partial<SelectSliceState> & { subtheme?: SubthemeName }",
+          "type": "SelectSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for trigger padding and item density. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -1241,6 +1541,15 @@
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Dropdown select control bound to Form context: a select-only combobox over the toolkit's own Listbox"
     },
@@ -1298,15 +1607,41 @@
           "type": "string",
           "description": "Accessible name announced by screen readers. Only needed when this\n`Slider` isn't inside a `<FormField label=\"...\">` — the `<label\nhtmlFor>` that renders provides the accessible name already in that\ncase, the same way it does for `Input`/`Select`/`Combobox`."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
         "aria-labelledby": {
           "type": "string",
           "description": "Id of the element that names this control. Used instead of the inherited `<FormField>` label when set."
         },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
+        "orientation": {
+          "type": "'horizontal' | 'vertical'",
+          "default": "'horizontal'",
+          "description": "Direction of travel. A vertical slider fills the height of its container\n(give the parent a height) and is 1.25rem wide; arrow keys follow the\norientation."
+        },
+        "getAriaValueText": {
+          "type": "(value: number) => string",
+          "description": "Sets the thumb's spoken value (`aria-valuetext`) from its numeric value, for\nwhen the number alone isn't what a screen reader should say, e.g. a unit:\n`(v) => `${v}ms``. Without it the thumb announces the plain number."
+        },
         "overrides": {
-          "type": "Partial<SliderSliceState>",
-          "description": "Per-instance overrides for track height and thumb size."
+          "type": "SliderSlicePatch",
+          "description": "Per-instance overrides for track height, thumb size and shape, and detent ticks."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Range input control built on Base UI Slider"
     },
@@ -1325,11 +1660,11 @@
           "description": "Button size controlling padding and font-size."
         },
         "paddingMode": {
-          "type": "'compact' | 'normal' | 'spacious'",
+          "type": "PaddingMode",
           "description": "Override padding using the theme padding token scale."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "leadingIcon": {
@@ -1353,7 +1688,7 @@
           "description": "Explicit corner-squaring override, e.g. for a trigger button whose\ncorner needs to flatten against an open `<Popup>`/`<DropdownMenu>`.\nApplied after the button's own computed radius, so it wins."
         },
         "overrides": {
-          "type": "Partial<ButtonSliceState>",
+          "type": "ButtonSlicePatch",
           "description": "Per-instance overrides for label weight and icon spacing. Separate from\n`subtheme` above (Button already resolves that itself via\n`useResolvedSubtheme`, unrelated to this slice's own two fields)."
         }
       },
@@ -1386,7 +1721,7 @@
           "description": "Change handler. Receives the new boolean value directly, like `<Checkbox>`'s."
         },
         "overrides": {
-          "type": "Partial<ToggleControlSliceState>",
+          "type": "ToggleControlSlicePatch",
           "description": "Per-instance size override. Shared with `<Checkbox>`."
         },
         "squareCorners": {
@@ -1397,8 +1732,25 @@
           "type": "boolean",
           "default": "false",
           "description": "Ignore user interaction and dim the control. A disabled enclosing `<Fieldset>` disables it too."
+        },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Boolean on/off switch with a sliding track, bound to Form context; `onChange` receives the new `boolean`; `ref` reaches the focusable switch element"
     },
@@ -1411,21 +1763,60 @@
           "description": "Field name. Auto-inherited from parent `<FormField>` if omitted."
         },
         "cornerRadiusMode": {
-          "type": "'sharp' | 'subtle' | 'rounded' | 'pill'",
+          "type": "CornerRadiusMode",
           "description": "Override corner radius using the theme radius token scale."
         },
         "overrides": {
-          "type": "Partial<InputSliceState> & { subtheme?: SubthemeName }",
+          "type": "InputSlicePatch & { subtheme?: SubthemeName }",
           "description": "Per-instance overrides for padding and border width. Shared with `<Input>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
           "description": "Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row."
+        },
+        "font": {
+          "type": "'sans' | 'mono'",
+          "default": "'sans'",
+          "description": "Typeface. `'mono'` uses the theme's monospace token (`--ai-font-mono`), for JSON, code and similar; `'sans'` leaves the control's usual font."
+        },
+        "autosize": {
+          "type": "boolean",
+          "default": "false",
+          "description": "Grow with the content between `minRows` and `maxRows`, then scroll. Uses CSS `field-sizing: content` where the browser supports it, else sets the height once per value change. Turns off the manual resize handle."
+        },
+        "minRows": {
+          "type": "number",
+          "default": "the `rows` value",
+          "description": "Smallest height in rows when `autosize` is on."
+        },
+        "maxRows": {
+          "type": "number",
+          "description": "Tallest height in rows when `autosize` is on; the field scrolls beyond it. Unbounded when omitted."
+        },
+        "showCount": {
+          "type": "boolean",
+          "default": "false",
+          "description": "With `maxLength`, shows a \"12 / 280\" counter under the field. It is part of the field's `aria-describedby`, and turns the error color at the limit. A polite live region announces once when the length reaches `countWarningAt` and once at the limit, never per keystroke. Has no effect without `maxLength`."
+        },
+        "countWarningAt": {
+          "type": "number",
+          "default": "0.9",
+          "description": "Fraction of `maxLength` (0 to 1) at which the \"approaching the limit\" announcement fires."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid",
+        "read-only"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
-      "description": "Multi-line text input bound to Form context, sized and themed like Input"
+      "description": "Multi-line text input bound to Form context, sized and themed like Input, with optional autosize and character count"
     },
     {
       "name": "ThemeEditor",
@@ -1439,6 +1830,10 @@
         "themeManagementSlot": {
           "type": "ReactNode",
           "description": "Replaces the entire built-in Save & Load Themes toolbar (presets,\nsave/load library, export/import) with your own UI, in the same\nheader position — for an app that wants different theme-selection/\npersistence UX than the bundled one (e.g. a picker styled to match a\nmarketing site, or backed by the app's own account system instead of\n`localStorage`). `themeManagement` is ignored while this is set: you\nown this area completely, all-or-nothing, rather than mixing built-in\nand custom pieces.\n\nNothing is threaded through as a render prop — every piece the\nbuilt-in toolbar itself is built from is already public API your own\nslot component can call directly: `presetThemes` (`theme/\npresetThemes.ts`) for the bundled swatches, `useTheme()` plus\n`captureThemeSnapshot`/`applyThemeSnapshot` (`theme/\nthemePersistence.ts`) to read/write the live theme, and `theme/\nthemeLibrary.ts`/`theme/themeFileTransfer.ts` for the same\nlocalStorage save/load and file export/import the default toolbar\nuses."
+        },
+        "sliceControls": {
+          "type": "Record<string, (state: any, onChange: (next: any) => void) => ReactNode>",
+          "description": "Editor controls for app-specific slices, keyed by the slice's own `id`:\n`(state, onChange) => ReactNode`, where `onChange` takes a patch of group\npatches (`{ hue: setTo(...) }`). A slice registered with `globalThemeSliceRegistry` appears in its\n`category` section when it has a control here or in the built-in set; this\nprop wins over a built-in control with the same id. Nothing global is\nmutated, so the control UI stays out of bundles that never render the editor."
         }
       },
       "category": "Form Controls",
@@ -1499,14 +1894,32 @@
           "type": "string",
           "description": "Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set."
         },
+        "aria-invalid": {
+          "type": "boolean",
+          "description": "Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
+        },
         "squareCorners": {
           "type": "SquareCornerOption",
           "description": "Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "antiPatternAvoid": "Hand-roll a segmented time input (separate hour/minute/second `<input>`s with manual tab-order and validation)",
       "antiPatternInstead": "Use `<TimeField>` with an `@internationalized/date` `Time` value — individually keyboard-editable segments come for free",
+      "antiPatternDetect": "Grep for separate hour/minute/second `<input>`s, or `<input type=\"time\">` (the latter is also covered by lint rule `prefer-toolcrib-component`); read each match",
       "description": "Segmented time input (hour/minute/second, individually keyboard-editable) built on React Aria Components"
     },
     {
@@ -1535,15 +1948,28 @@
           "description": "If true, the toggle is non-interactive."
         },
         "overrides": {
-          "type": "Partial<ToggleSliceState>",
+          "type": "ToggleSlicePatch",
           "description": "Per-instance override for padding density. Shared with `<ToggleGroup>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
           "type": "'sm' | 'md' | 'lg'",
           "default": "'md'",
           "description": "Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row."
+        },
+        "aria-describedby": {
+          "type": "string",
+          "description": "Ids of elements that describe the control; merged with the field's helper text and error message."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Two-state pressed/unpressed button, standalone (see ToggleGroup for a connected set)"
     },
@@ -1582,7 +2008,7 @@
           "description": "If true, every option is disabled."
         },
         "overrides": {
-          "type": "Partial<ToggleSliceState>",
+          "type": "ToggleSlicePatch",
           "description": "Per-instance override for padding density. Shared with `<Toggle>`. Only applies at the default `size=\"md\"` — see `<Input>`'s own `size` doc for why."
         },
         "size": {
@@ -1599,6 +2025,15 @@
           "description": "Accessible name for the whole group (the root's `role=\"radiogroup\"`\nor `role=\"group\"`) — e.g. \"Row density\" for a set of density options. Distinct\nfrom each option's own accessible name (its `label`), the same way a\nnative `<fieldset><legend>` names the group without repeating into\nevery `<input>` inside it."
         }
       },
+      "states": [
+        "default",
+        "focused",
+        "disabled",
+        "invalid"
+      ],
+      "guarantees": [
+        "form-contract"
+      ],
       "category": "Form Controls",
       "description": "Connected button set for single or multiple selection, data-driven"
     }

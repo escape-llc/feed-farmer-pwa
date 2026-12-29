@@ -1,3 +1,4 @@
+/* oxlint-disable toolcrib/no-missing-use-client -- Playwright spec: `document` is only used inside page.evaluate callbacks, which run in the browser, not in a React module */
 import { test, expect } from '@playwright/test';
 
 test('the theme popup opens and shows the live HSV editor', async ({ page }) => {

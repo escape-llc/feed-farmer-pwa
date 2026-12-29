@@ -1,27 +1,14 @@
 'use client';
 
-/* eslint-disable react-hooks/rules-of-hooks -- Splitter.Panel below is a real
-   component (the documented Component.Slot = (props) => {...} pattern this
-   repo's AGENTS.md manifest section describes for slot discovery), calling
-   useCornerSquaring (a custom hook) internally. The lint rule's naming
-   heuristic only recognizes a bare PascalCase identifier as a valid
-   component/hook name, not a `Splitter.Panel =` assignment target, so it
-   misreads this as a plain non-component function calling hooks illegally.
-   Confirmed false positive, not a real bug -- this renders and tests
-   correctly today. Scoped to just this one rule for this file; every other
-   react-hooks rule (including exhaustive-deps, which has a real separate
-   finding elsewhere in this file) still applies normally. */
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode, type ReactElement, isValidElement, cloneElement } from 'react';
 import { Z_INDEX } from '../../theme/zIndex';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, readCorners, splitCorners } from '../../theme/ruleReads';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { LayoutDomainProvider, useCornerSquaring } from './LayoutDomainContext';
 import { useStableId } from '../shared/useStableId';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
-
-const CORNER_SQUARING_STYLE_ID = 'toolcrib-corner-squaring';
+import { useLocaleStrings } from '../Locale/LocaleContext';
 
 // The gutter/handle's own fixed cross-axis size (both orientations use the
 // same constant -- see its flex-basis below). Named here, not just inlined
@@ -90,59 +77,6 @@ const CORNER_SQUARING_STYLE_ID = 'toolcrib-corner-squaring';
 export const SPLITTER_HANDLE_SIZE_REM = 0.625;
 const HALF_HANDLE_SIZE_REM = SPLITTER_HANDLE_SIZE_REM / 2;
 
-/**
- * Automatic corner-squaring for the two panels this Splitter renders,
- * expressed as attribute-selector CSS rather than the JS-computed inline
- * style `useCornerSquaring` (`LayoutDomainContext.tsx`) returns for
- * components that call it. Both exist because they cover different cases:
- * `useCornerSquaring` only reaches a component that explicitly calls the
- * hook (`Card`, `Content`, and — one level deep only — a plain DOM element
- * child of `Splitter.Panel` via its own `cloneElement` forwarding). It
- * does NOT reach a plain child passed directly to `<Splitter>` without
- * `<Splitter.Panel>` at all, a non-toolcrib React component child (opted
- * out of deliberately, see `Splitter.Panel`'s own comment), or anything
- * nested two or more levels deep — this CSS is the catch-all for exactly
- * those cases, keyed off the `data-ai-layout-orientation`/
- * `data-ai-layout-slot`/`data-ai-layout-auto` attributes rendered below
- * and on `Card`/`Content`. Used to live only in the demo app's own
- * index.css, which happened to cover the demo's own markup but left any
- * other consumer's plain/non-hook-calling children with square-less
- * corners butting up against the splitter handle.
- */
-function injectCornerSquaringStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    CORNER_SQUARING_STYLE_ID,
-    `
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="first"] [data-ai-layout-auto="true"],
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="first"] > :last-child,
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="first"] > :last-child > :last-child {
-      border-bottom-left-radius: 0px !important;
-      border-bottom-right-radius: 0px !important;
-    }
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="second"] [data-ai-layout-auto="true"],
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="second"] > :first-child,
-    [data-ai-layout-orientation="vertical"][data-ai-layout-slot="second"] > :first-child > :first-child {
-      border-top-left-radius: 0px !important;
-      border-top-right-radius: 0px !important;
-    }
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="first"] [data-ai-layout-auto="true"],
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="first"] > :last-child,
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="first"] > :last-child > :last-child {
-      border-top-right-radius: 0px !important;
-      border-bottom-right-radius: 0px !important;
-    }
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="second"] [data-ai-layout-auto="true"],
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="second"] > :first-child,
-    [data-ai-layout-orientation="horizontal"][data-ai-layout-slot="second"] > :first-child > :first-child {
-      border-top-left-radius: 0px !important;
-      border-bottom-left-radius: 0px !important;
-    }
-    `,
-    targetDocument,
-    nonce
-  );
-}
-
 export type SplitterOrientation = 'horizontal' | 'vertical';
 
 /**
@@ -151,7 +85,7 @@ export type SplitterOrientation = 'horizontal' | 'vertical';
  * Requires exactly 2 children (typically `<Splitter.Panel>` components).
  * Automatically creates a layout domain for corner-squaring adjacent children.
  */
-export interface SplitterProps {
+export interface SplitterProps extends DataAttributes {
   /** Unique domain identifier for layout context, and the `id` a `splitter:split_changed` aiBus event must match to command this Splitter's split ratio externally. Auto-generated if omitted — pass an explicit value to target it predictably. */
   id?: string;
   /**
@@ -182,7 +116,7 @@ export interface SplitterProps {
  * children, which have no other way to receive it (see `Splitter.Panel`'s
  * implementation).
  */
-export interface SplitterPanelProps {
+export interface SplitterPanelProps extends DataAttributes {
   children: ReactNode;
   /**
    * Which corners to square off. `'auto'` defers to the layout domain.
@@ -191,27 +125,20 @@ export interface SplitterPanelProps {
   squareCorners?: 'auto' | 'top' | 'bottom' | 'left' | 'right' | 'none';
 }
 
-/**
- * @manifest Resizable two-panel layout with automatic corner-squaring domain
- * @manifestConstraints Requires exactly 2 children
- * @manifestCategory Containers
- * @manifestAntiPatternAvoid When computing a pixel-exact `split` via `splitter:split_changed` (e.g. "collapse this panel to exactly its own header's height"), measuring an inner child's content box instead of the actual outermost element whose full rendered box (padding/border included) needs to fit
- * @manifestAntiPatternInstead Measure the real outer element (e.g. a `Card.Header`, not the `<Toolbar>` inside it) with `getBoundingClientRect()`, and add half of `SPLITTER_HANDLE_SIZE_REM` (in px) before converting the target height to a percentage — both omissions clip the panel identically regardless of viewport size, confirmed directly via real Playwright measurement, not assumed
- */
-export const Splitter: React.FC<SplitterProps> & {
-  Panel: React.FC<SplitterPanelProps>;
-} = ({
+const DEFAULT_INITIAL_SPLIT = 70;
+
+/** Clamps a split percentage into [minSize, 100 - minSize]. ±Infinity clamps to the nearest bound; NaN must be filtered by the caller. */
+const clampSplit = (value: number, minSize: number): number =>
+  Math.max(minSize, Math.min(100 - minSize, value));
+
+const SplitterRoot: React.FC<SplitterProps> = ({
   id: propId,
   orientation = 'vertical',
-  initialSplit = 70,
+  initialSplit = DEFAULT_INITIAL_SPLIT,
   minSize = 15,
   children,
+  ...rest
 }) => {
-  const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectCornerSquaringStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
   // useStableId (React's useId() under the hood) rather than the previous
   // Math.random()-in-a-useRef: domainId is rendered directly into
   // `data-ai-layout-domain` below, on both panel wrappers, so a value that
@@ -221,6 +148,8 @@ export const Splitter: React.FC<SplitterProps> & {
   // pattern that actually renders its id, which is what made this a live
   // bug rather than a theoretical one.
   const domainId = useStableId(propId, 'splitter-domain');
+  const firstPaneId = useStableId(undefined, 'splitter-pane');
+  const strings = useLocaleStrings().splitter;
 
   // Validation: Splitter requires exactly 2 children
   const childCount = React.Children.count(children);
@@ -231,10 +160,14 @@ export const Splitter: React.FC<SplitterProps> & {
     );
   }
 
-  const [split, setSplit] = useState<number>(initialSplit);
+  const resolvedInitialSplit = clampSplit(
+    Number.isNaN(initialSplit) ? DEFAULT_INITIAL_SPLIT : initialSplit,
+    minSize
+  );
+  const [split, setSplit] = useState<number>(resolvedInitialSplit);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const latestSplitRef = useRef<number>(initialSplit);
+  const latestSplitRef = useRef<number>(resolvedInitialSplit);
 
   const isVertical = orientation === 'vertical'; // vertical split = top/bottom panels
 
@@ -256,7 +189,9 @@ export const Splitter: React.FC<SplitterProps> & {
   // pointer listeners mid-drag).
   const commitSplit = useCallback(
     (value: number, fromBus = false) => {
-      const clamped = Math.max(minSize, Math.min(100 - minSize, value));
+      // NaN carries no position: keep the current split.
+      if (Number.isNaN(value)) return;
+      const clamped = clampSplit(value, minSize);
       latestSplitRef.current = clamped;
       setSplit(clamped);
       if (!fromBus) {
@@ -350,7 +285,9 @@ export const Splitter: React.FC<SplitterProps> & {
         newPercentage = (offset / rect.width) * 100;
       }
 
-      const clamped = Math.max(minSize, Math.min(100 - minSize, newPercentage));
+      // Degenerate container rect (0/0 etc.): keep the current split.
+      if (!Number.isFinite(newPercentage)) return;
+      const clamped = clampSplit(newPercentage, minSize);
       // setSplit directly, not commitSplit -- this fires on every
       // mousemove tick during a drag, and broadcasting each one over
       // aiBus would flood it. The final position still gets announced,
@@ -433,6 +370,7 @@ export const Splitter: React.FC<SplitterProps> & {
 
   return (
     <div
+      {...pickDataAttributes(rest)}
       ref={containerRef}
       style={{
         display: 'flex',
@@ -449,10 +387,11 @@ export const Splitter: React.FC<SplitterProps> & {
       {/* First / Top / Left Panel Container */}
       <LayoutDomainProvider domainId={domainId} slot="first" orientation={orientation}>
         <div
+          id={firstPaneId}
           data-ai-layout-domain={domainId}
           data-ai-layout-slot="first"
           data-ai-layout-orientation={orientation}
-          style={{
+          style={readCorners({
             flex: `0 0 calc(${split}% - ${HALF_HANDLE_SIZE_REM}rem)`,
             width: '100%',
             height: isVertical ? undefined : '100%',
@@ -470,7 +409,7 @@ export const Splitter: React.FC<SplitterProps> & {
               '--ai-layout-border-bottom-right-radius': '0rem',
             }) as any,
             ...getFirstPanelCornerStyle(),
-          }}
+          })}
         >
           {firstPanel}
         </div>
@@ -479,15 +418,19 @@ export const Splitter: React.FC<SplitterProps> & {
       {/* Resizable Gutter / Handle */}
       <div
         role="separator"
-        aria-orientation={orientation}
+        // `orientation` names how the PANELS are stacked ('vertical' = top/bottom),
+        // while aria-orientation describes the separator itself: a divider between
+        // stacked panels is a horizontal bar, and the reverse.
+        aria-orientation={isVertical ? 'horizontal' : 'vertical'}
+        aria-controls={firstPaneId}
         aria-valuenow={Math.round(split)}
         aria-valuemin={minSize}
         aria-valuemax={100 - minSize}
-        aria-label={isVertical ? 'Resize panels vertically' : 'Resize panels horizontally'}
+        aria-label={isVertical ? strings.resizeVertically : strings.resizeHorizontally}
         tabIndex={0}
         onMouseDown={onHandleDown}
         onPointerDown={onHandleDown}
-        onDoubleClick={() => commitSplit(initialSplit)}
+        onDoubleClick={() => commitSplit(resolvedInitialSplit)}
         onKeyDown={e => {
           const step = e.shiftKey ? 10 : 2;
           const forwardKey = isVertical ? 'ArrowDown' : 'ArrowRight';
@@ -514,15 +457,14 @@ export const Splitter: React.FC<SplitterProps> & {
           // feedback than a persistent selected/checked identity state
           // (which stays primary everywhere else), so a distinct hue here
           // is a deliberate, legible signal rather than arbitrary variety.
-          background: isDragging ? 'var(--ai-color-accent, #8b5cf6)' : 'var(--ai-border, #e5e7eb)',
+          background: isDragging ? 'var(--ai-color-accent)' : 'var(--ai-color-border)',
           cursor: isVertical ? 'row-resize' : 'col-resize',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           // No inline transition -- .ai-focus-ring's own shared rule
-          // (interactionStyles.ts) already covers background-color and is
-          // !important, so this would be silently discarded outright, not
-          // just redundant (issue #411).
+          // (interactionStyles.ts) already covers background-color, and an
+          // inline declaration would override it (issue #411).
           zIndex: Z_INDEX.SPLITTER,
           touchAction: 'none',
           userSelect: 'none',
@@ -533,8 +475,8 @@ export const Splitter: React.FC<SplitterProps> & {
           style={{
             width: isVertical ? '2.5rem' : '0.125rem',
             height: isVertical ? '0.125rem' : '2.5rem',
-            background: 'var(--ai-text-secondary, #9ca3af)',
-            borderRadius: 'var(--ai-radius-sm, 0.125rem)',
+            background: 'var(--ai-color-text-muted)',
+            ...cornerRadius('var(--ai-radius-sm)'),
             pointerEvents: 'none',
           }}
         />
@@ -546,7 +488,7 @@ export const Splitter: React.FC<SplitterProps> & {
           data-ai-layout-domain={domainId}
           data-ai-layout-slot="second"
           data-ai-layout-orientation={orientation}
-          style={{
+          style={readCorners({
             flex: `1 1 calc(${100 - split}% - ${HALF_HANDLE_SIZE_REM}rem)`,
             width: '100%',
             height: isVertical ? undefined : '100%',
@@ -564,7 +506,7 @@ export const Splitter: React.FC<SplitterProps> & {
               '--ai-layout-border-bottom-left-radius': '0rem',
             }) as any,
             ...getSecondPanelCornerStyle(),
-          }}
+          })}
         >
           {secondPanel}
         </div>
@@ -573,7 +515,7 @@ export const Splitter: React.FC<SplitterProps> & {
   );
 };
 
-Splitter.Panel = ({ children, squareCorners }) => {
+const SplitterPanel: React.FC<SplitterPanelProps> = ({ children, squareCorners, ...rest }) => {
   // Deriving "am I first or second, what orientation" straight from the
   // ambient layout domain (same mechanism Card/Content use) replaces a
   // previous relay where Splitter injected a computed style *into* Panel's
@@ -612,12 +554,14 @@ Splitter.Panel = ({ children, squareCorners }) => {
 
     const childStyle = typedChild.props.style || {};
     return cloneElement(typedChild, {
-      style: {
+      // The child's own shorthand is split first, so the squared corners
+      // replace exactly theirs.
+      style: readCorners({
         width: '100%',
         boxSizing: 'border-box',
-        ...childStyle,
+        ...splitCorners(childStyle),
         ...radiusOverride,
-      },
+      }),
     });
   };
 
@@ -627,7 +571,8 @@ Splitter.Panel = ({ children, squareCorners }) => {
 
   return (
     <div
-      style={{
+      {...pickDataAttributes(rest)}
+      style={readCorners({
         width: '100%',
         height: '100%',
         boxSizing: 'border-box',
@@ -635,11 +580,24 @@ Splitter.Panel = ({ children, squareCorners }) => {
         flexDirection: 'column',
         overflow: 'hidden',
         ...radiusOverride,
-      }}
+      })}
     >
       {renderedContent}
     </div>
   );
 };
 
-Splitter.Panel.displayName = 'Splitter.Panel';
+/**
+ * @manifest Resizable two-panel layout with automatic corner-squaring domain
+ * @manifestConstraints children=2 | Requires exactly 2 children
+ * @manifestCategory Containers
+ * @manifestAntiPatternAvoid When computing a pixel-exact `split` via `splitter:split_changed` (e.g. "collapse this panel to exactly its own header's height"), measuring an inner child's content box instead of the actual outermost element whose full rendered box (padding/border included) needs to fit
+ * @manifestAntiPatternInstead Measure the real outer element (e.g. a `Card.Header`, not the `<Toolbar>` inside it) with `getBoundingClientRect()`, and add half of `SPLITTER_HANDLE_SIZE_REM` (in px) before converting the target height to a percentage — both omissions clip the panel identically regardless of viewport size, confirmed directly via real Playwright measurement, not assumed
+ * @manifestAntiPatternDetect Grep for `splitter:split_changed` and read each handler that computes a pixel size to see which element it measures
+ */
+export const Splitter: React.FC<SplitterProps> & {
+  Panel: React.FC<SplitterPanelProps>;
+} = /* @__PURE__ */ Object.assign(SplitterRoot, {
+  Panel: /* @__PURE__ */ Object.assign(SplitterPanel, { displayName: 'Splitter.Panel' }),
+  displayName: 'Splitter',
+});

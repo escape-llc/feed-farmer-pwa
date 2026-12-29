@@ -17,6 +17,18 @@ import { aiBus } from '../../eventBus/eventBus';
  * @barrelExport
  */
 export interface ToolcribLocaleStrings {
+  sidebar: {
+    /** Accessible name of the collapse toggle while the sidebar is collapsed. */
+    expand: string;
+    /** Accessible name of the collapse toggle while the sidebar is expanded. */
+    collapse: string;
+  };
+  stepper: {
+    /** Text of the button that goes to the previous step. */
+    back: string;
+    /** Text of the button that goes to the next step. */
+    next: string;
+  };
   pagination: {
     navLabel: string;
     previousPage: string;
@@ -25,6 +37,22 @@ export interface ToolcribLocaleStrings {
   };
   dataTable: {
     showingEntries: (from: number, to: number, total: number) => string;
+    /** Tooltip on a sortable column header's button. */
+    sortHint: string;
+    /** Live announcement after a sort changes: the primary sort column and its direction. */
+    sortedBy: (columnTitle: string, direction: 'asc' | 'desc') => string;
+    /** Accessible name of the header checkbox that selects every row on the current page. */
+    selectAllRows: string;
+    /** Accessible name of the header checkbox when its data source can list every matching row's key, so it selects all of them rather than just the current page (issue #905). */
+    selectAllMatchingRows: string;
+    /** Footer status text while a `<DataTable>` data source's first request is still loading, before any total is known (issue #905). */
+    loadingRows: string;
+    /** Message in the error banner shown when a `<DataTable>` data source's request fails (issue #905). */
+    loadError: string;
+    /** Label of the error banner's button that re-requests the rows (issue #905). */
+    retryLoad: string;
+    /** Accessible name of one row's selection control; `rowNumber` is 1-based. */
+    selectRow: (rowNumber: number) => string;
     rowsPerPage: string;
     perPageOption: (size: number) => string;
     /** Label for the page-size dropdown's live-computed-page-size option (issue #419). */
@@ -58,13 +86,35 @@ export interface ToolcribLocaleStrings {
     goToSlide: (slideNumber: number) => string;
     /** Announced via a visually-hidden `aria-live` region on every slide change (drag, arrow, dot click, or autoplay) — `slideNumber` is 1-based. */
     currentSlide: (slideNumber: number, total: number) => string;
+    /** Label of the rotation control while slides are rotating (activating it stops rotation). */
+    stopRotation: string;
+    /** Label of the rotation control while rotation is stopped (activating it starts rotation). */
+    startRotation: string;
   };
   viewer: {
     closeViewer: string;
+    /** Accessible name of the `<Viewer>` dialog. */
+    mediaViewer: string;
     previousItem: string;
     nextItem: string;
     zoomIn: string;
     zoomOut: string;
+    /** Announced via a visually-hidden polite `aria-live` region whenever the active item changes -- `itemNumber` is 1-based, `label` is the item's alt text when it has one. */
+    itemPosition: (itemNumber: number, total: number, label?: string) => string;
+  };
+  filmstrip: {
+    /** Accessible name of the thumbnail listbox when no `aria-label`/`aria-labelledby` is given. */
+    label: string;
+    scrollLeft: string;
+    scrollRight: string;
+  };
+  gallery: {
+    /** Accessible name of a thumbnail button whose item has no `alt`; `itemNumber` is 1-based. */
+    openItem: (itemNumber: number) => string;
+  };
+  breadcrumb: {
+    /** Accessible name of the button that opens the collapsed middle crumbs. */
+    showHiddenItems: string;
   };
   calendar: {
     previousMonth: string;
@@ -73,11 +123,42 @@ export interface ToolcribLocaleStrings {
   spinner: {
     loading: string;
   };
+  splitter: {
+    /** Accessible name of the divider between top/bottom panels. */
+    resizeVertically: string;
+    /** Accessible name of the divider between left/right panels. */
+    resizeHorizontally: string;
+  };
   tree: {
     treeLabel: string;
   };
   toast: {
     dismissToast: string;
+  };
+  rating: {
+    /** Accessible name of the radio group when no `aria-label` is given. */
+    label: string;
+    /** Accessible name of one star's radio. */
+    starCount: (position: number) => string;
+    /** Accessible name of the read-only display: "3.5 out of 5 stars". */
+    outOf: (value: number, max: number) => string;
+  };
+  drawer: {
+    /** Header title when the `title` prop is omitted. */
+    defaultTitle: string;
+    closeDrawer: string;
+  };
+  commandPalette: {
+    /** Accessible name of the dialog and of its search field. */
+    label: string;
+    /** Accessible name of the scrollable results region. */
+    results: string;
+    /** Accessible name of the command list. */
+    commands: string;
+    /** Search field placeholder when the `placeholder` prop is omitted. */
+    placeholder: string;
+    /** Empty-state text when the `emptyMessage` prop is omitted. */
+    noResults: string;
   };
   combobox: {
     clearSelection: string;
@@ -88,6 +169,15 @@ export interface ToolcribLocaleStrings {
     clear: string;
     /** Accessible name of the password reveal toggle. Stays fixed while toggled — the on/off state is carried by `aria-pressed`, per the WAI-ARIA toggle button pattern, not by swapping the label. */
     showPassword: string;
+  };
+  /** `<Textarea showCount>`'s character counter. */
+  textarea: {
+    /** The visible counter, e.g. "12 / 280". Also the text the field's `aria-describedby` points at. */
+    count: (length: number, max: number) => string;
+    /** Announced once (polite live region) when the length first reaches the `countWarningAt` threshold. */
+    nearLimit: string;
+    /** Announced once when the length reaches `maxLength`. */
+    limitReached: string;
   };
   rangeSlider: {
     /** Suffix naming a `RangeSlider`'s lower thumb, combined with the field's own label (e.g. "Price, Minimum"). */
@@ -123,6 +213,18 @@ export interface ToolcribLocaleStrings {
     /** Accessible name of `<Stat>`'s trend line; `label` is the stat's own label. */
     trend: (label: string) => string;
   };
+  vuMeter: {
+    /** `<VuMeter>`'s spoken value while its alarm LED is lit; `valueText` is the readout (or `''` when there is none). */
+    alarmOn: (valueText: string) => string;
+  };
+  copyButton: {
+    /** Visible label of `<CopyButton>` before a copy. */
+    copy: string;
+    /** Visible label after a successful copy; also the polite announcement and the opt-in toast's message. */
+    copied: string;
+    /** Visible label after a failed copy; also the polite announcement and the opt-in toast's message. */
+    failed: string;
+  };
 }
 
 /**
@@ -133,6 +235,14 @@ export interface ToolcribLocaleStrings {
  * @barrelExport
  */
 export const defaultLocaleStrings: ToolcribLocaleStrings = {
+  sidebar: {
+    expand: 'Expand sidebar',
+    collapse: 'Collapse sidebar',
+  },
+  stepper: {
+    back: 'Back',
+    next: 'Next',
+  },
   pagination: {
     navLabel: 'Pagination',
     previousPage: 'Previous page',
@@ -141,6 +251,14 @@ export const defaultLocaleStrings: ToolcribLocaleStrings = {
   },
   dataTable: {
     showingEntries: (from, to, total) => `Showing ${from} to ${to} of ${total} entries`,
+    sortHint: 'Click to sort. Shift+click to add a secondary sort.',
+    sortedBy: (columnTitle, direction) => `Sorted by ${columnTitle}, ${direction === 'asc' ? 'ascending' : 'descending'}`,
+    selectAllRows: 'Select all rows on this page',
+    selectAllMatchingRows: 'Select all matching rows',
+    loadingRows: 'Loading…',
+    loadError: 'Could not load rows.',
+    retryLoad: 'Retry',
+    selectRow: (rowNumber) => `Select row ${rowNumber}`,
     rowsPerPage: 'Rows per page',
     perPageOption: (size) => `${size} per page`,
     perPageAutoOption: 'Auto',
@@ -163,13 +281,28 @@ export const defaultLocaleStrings: ToolcribLocaleStrings = {
     slidesTablist: 'Slides',
     goToSlide: (slideNumber) => `Go to slide ${slideNumber}`,
     currentSlide: (slideNumber, total) => `Slide ${slideNumber} of ${total}`,
+    stopRotation: 'Stop slide rotation',
+    startRotation: 'Start slide rotation',
   },
   viewer: {
     closeViewer: 'Close viewer',
+    mediaViewer: 'Media viewer',
     previousItem: 'Previous item',
     nextItem: 'Next item',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
+    itemPosition: (itemNumber, total, label) => `Item ${itemNumber} of ${total}${label ? `: ${label}` : ''}`,
+  },
+  filmstrip: {
+    label: 'Filmstrip',
+    scrollLeft: 'Scroll filmstrip left',
+    scrollRight: 'Scroll filmstrip right',
+  },
+  gallery: {
+    openItem: (itemNumber) => `Open item ${itemNumber}`,
+  },
+  breadcrumb: {
+    showHiddenItems: 'Show hidden breadcrumb items',
   },
   calendar: {
     previousMonth: 'Previous month',
@@ -178,11 +311,31 @@ export const defaultLocaleStrings: ToolcribLocaleStrings = {
   spinner: {
     loading: 'Loading',
   },
+  splitter: {
+    resizeVertically: 'Resize panels vertically',
+    resizeHorizontally: 'Resize panels horizontally',
+  },
   tree: {
     treeLabel: 'Tree',
   },
   toast: {
     dismissToast: 'Dismiss toast',
+  },
+  rating: {
+    label: 'Rating',
+    starCount: (position) => `${position} star${position === 1 ? '' : 's'}`,
+    outOf: (value, max) => `${value} out of ${max} stars`,
+  },
+  drawer: {
+    defaultTitle: 'Drawer Panel',
+    closeDrawer: 'Close',
+  },
+  commandPalette: {
+    label: 'Command palette',
+    results: 'Results',
+    commands: 'Commands',
+    placeholder: 'Type a command or search...',
+    noResults: 'No results found.',
   },
   combobox: {
     clearSelection: 'Clear selection',
@@ -191,6 +344,11 @@ export const defaultLocaleStrings: ToolcribLocaleStrings = {
   input: {
     clear: 'Clear',
     showPassword: 'Show password',
+  },
+  textarea: {
+    count: (length, max) => `${length} / ${max}`,
+    nearLimit: 'Approaching the character limit',
+    limitReached: 'Character limit reached',
   },
   rangeSlider: {
     minimum: 'Minimum',
@@ -214,6 +372,14 @@ export const defaultLocaleStrings: ToolcribLocaleStrings = {
     unchanged: 'No change',
     trend: (label) => `${label} trend`,
   },
+  vuMeter: {
+    alarmOn: (valueText) => (valueText ? `${valueText}, alarm on` : 'Alarm on'),
+  },
+  copyButton: {
+    copy: 'Copy',
+    copied: 'Copied',
+    failed: 'Copy failed',
+  },
 };
 
 /** @barrelExport */
@@ -228,7 +394,7 @@ function mergeLocaleStrings(overrides?: LocaleStringsOverride): ToolcribLocaleSt
   return merged;
 }
 
-const LocaleContext = createContext<ToolcribLocaleStrings | undefined>(undefined);
+const LocaleContext = /* @__PURE__ */ createContext<ToolcribLocaleStrings | undefined>(undefined);
 
 export interface LocaleProviderProps {
   /** A partial override per component — only the fields you name are changed; everything else keeps its default English value. */

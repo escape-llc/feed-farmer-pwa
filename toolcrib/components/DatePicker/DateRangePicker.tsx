@@ -7,20 +7,23 @@ import { I18nProvider } from 'react-aria-components/I18nProvider';
 import { CalendarDate } from '@internationalized/date';
 import { useOptionalFormContext } from '../Form/FormContext';
 import { FieldContext } from '../Form/FieldContext';
+import { useFieldInvalid } from '../Form/useFieldInvalid';
+import { useFieldDescribedBy } from '../Form/useFieldDescribedBy';
 import { aiBus } from '../../eventBus/eventBus';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 import { Popup } from '../Overlay/Popup';
 import { Z_INDEX } from '../../theme/zIndex';
 import { RangeCalendar, type CalendarDateRange } from './RangeCalendar';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
-import { type DatePickerSliceState } from './DatePickerSlice';
+import { type DatePickerSlicePatch } from './DatePickerSlice';
 import { CONTROL_FONT_SIZE_VAR, type ControlSize } from '../../theme/controlSize';
 import { fieldGroupStyle, DateSegments, CalendarPopupTrigger } from './calendarParts';
 import { focusRingClassName } from './focusRing';
+import { useSeparation } from '../../theme/SurfaceContext';
 
 /** Props for the `<DateRangePicker>` start/end fields + range calendar popover. */
-export interface DateRangePickerProps {
+export interface DateRangePickerProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. The Form value is a `{ start, end }` `CalendarDateRange`, or `null`. */
   name?: string;
   /** Label rendered above the field. */
@@ -48,7 +51,7 @@ export interface DateRangePickerProps {
    */
   locale?: string;
   /** Per-instance override for the calendar popover's grid cell size. */
-  overrides?: Partial<DatePickerSliceState>;
+  overrides?: DatePickerSlicePatch;
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
   size?: ControlSize;
   /**
@@ -60,6 +63,10 @@ export interface DateRangePickerProps {
   'aria-label'?: string;
   /** Same as `aria-label`, but referencing an existing visible label element's id instead of a literal string. Ignored if `label` is set. */
   'aria-labelledby'?: string;
+  /** Marks the field invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
   squareCorners?: SquareCornerOption;
 }
@@ -71,9 +78,10 @@ export interface DateRangePickerProps {
  * React Aria's own Popover, hosts the calendar, and why it's anchored to
  * the whole field).
  */
-const DateRangeFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceState>; size: ControlSize; squareCorners?: SquareCornerOption }> = ({ overrides, size, squareCorners }) => {
+const DateRangeFieldAndCalendar: React.FC<{ overrides?: DatePickerSlicePatch; size: ControlSize; squareCorners?: SquareCornerOption }> = ({ overrides, size, squareCorners }) => {
   const state = useContext(DateRangePickerStateContext)!;
   const uiGroupSquareCorners = useUIGroupSquareCorners();
+  const separation = useSeparation();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
   const range = state.dateRange;
 
@@ -81,9 +89,9 @@ const DateRangeFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceS
     <Popup
       anchor={
         // The ring goes on the bordered field, not the picker's full-width root.
-        <Group className={focusRingClassName} style={fieldGroupStyle(size, cornerOverrides)}>
+        <Group className={focusRingClassName} style={fieldGroupStyle(size, cornerOverrides, state.isInvalid, separation)}>
           <DateSegments size={size} slot="start" />
-          <span aria-hidden="true" style={{ color: 'var(--ai-text-secondary, #6b7280)', fontSize: CONTROL_FONT_SIZE_VAR[size] }}>
+          <span aria-hidden="true" style={{ color: 'var(--ai-color-text-muted)', fontSize: CONTROL_FONT_SIZE_VAR[size] }}>
             –
           </span>
           <DateSegments size={size} slot="end" />
@@ -94,6 +102,9 @@ const DateRangeFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceS
       onOpenChange={open => state.setOpen(open)}
       zIndex={Z_INDEX.DROPDOWN}
     >
+      {/* The picker owns the field: no inherited name, so the popup
+          calendar never binds to the Form a second time. */}
+      <FieldContext.Provider value={{}}>
       <RangeCalendar
         value={range?.start && range?.end ? { start: range.start as CalendarDate, end: range.end as CalendarDate } : undefined}
         // Only closes. Committing the range is already wired: React Aria's
@@ -108,6 +119,7 @@ const DateRangeFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceS
         overrides={overrides}
         size={size}
       />
+      </FieldContext.Provider>
     </Popup>
   );
 };
@@ -115,8 +127,11 @@ const DateRangeFieldAndCalendar: React.FC<{ overrides?: Partial<DatePickerSliceS
 /**
  * @manifest Start/end date fields + a range calendar popover, hosted in `<Popup>`, built on React Aria Components
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  * @manifestAntiPatternAvoid Pair two `<DatePicker>`s for a date range and hand-validate that the end isn't before the start
  * @manifestAntiPatternInstead Use `<DateRangePicker>` — one Form-bound `{ start, end }` value, with the calendar enforcing start/end ordering as you pick
+ * @manifestAntiPatternDetect Grep for two date pickers or two date inputs side by side with a check that the end is not before the start; read each match
  */
 export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   name: propName,
@@ -132,13 +147,24 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   size = 'md',
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   squareCorners,
+  ...rest
 }) => {
   const isDisabled = useFieldsetDisabled(isDisabledProp);
   const fieldCtx = useContext(FieldContext);
   const fieldName = propName || fieldCtx.name || '';
   const formContext = useOptionalFormContext();
-  useInjectInteractionStyles();
+  const registerField = formContext?.registerField;
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+
+  // Seeded like NumberField (#880); see DatePicker.
+  React.useEffect(() => {
+    if (fieldName && registerField) registerField(fieldName, defaultValue ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a seed is read once, like any default
+  }, [fieldName, registerField]);
 
   const formValue: CalendarDateRange | null | undefined =
     fieldName && formContext ? (formContext.values[fieldName] as CalendarDateRange | null | undefined) : undefined;
@@ -162,21 +188,25 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   return (
     <I18nProvider locale={locale}>
       <AriaDateRangePicker
+        {...pickDataAttributes(rest)}
         {...(isControlled ? { value: controlledValue ?? null } : { defaultValue: defaultValue ?? undefined })}
         onChange={val => handleChange(val as { start: CalendarDate; end: CalendarDate } | null)}
         granularity="day"
         minValue={minValue}
         maxValue={maxValue}
         isDisabled={isDisabled}
+        isInvalid={isError || undefined}
+        aria-describedby={describedBy}
         shouldCloseOnSelect={false}
         aria-label={!label ? ariaLabel : undefined}
-        aria-labelledby={!label ? ariaLabelledBy : undefined}
+        // Inside a <FormField>, named by its label's id (#880); see DatePicker.
+        aria-labelledby={!label ? ariaLabelledBy ?? (!ariaLabel ? fieldCtx.labelId : undefined) : undefined}
         // Dimmed like the other disabled controls; React Aria marks it
         // disabled but draws nothing for it.
         style={isDisabled ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}
       >
         {label && (
-          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-text-primary, #111827)' }}>
+          <Label style={{ display: 'block', fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', marginBottom: '0.375rem', color: 'var(--ai-color-text)' }}>
             {label}
           </Label>
         )}

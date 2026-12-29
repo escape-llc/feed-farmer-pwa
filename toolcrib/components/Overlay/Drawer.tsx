@@ -9,19 +9,25 @@
 import React, { useState, type ReactNode, type ReactElement } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, paintBg, readCorners } from '../../theme/ruleReads';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useOwnEmit } from '../../eventBus/useOwnEmit';
 import { AIErrorBoundary } from '../ErrorBoundary/AIErrorBoundary';
 import { useStableId } from '../shared/useStableId';
-import { OverlayCSP, triggerRenderProps, useOverlayAnimations, useOverlayLayer } from './baseui/overlayLayer';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { useLocaleStrings } from '../Locale/LocaleContext';
+import { VIEWPORT_EDGES, VIEWPORT_INSET } from '../../theme/viewport';
+import { useSurfaceOverlay } from '../../theme/SurfaceContext';
+import { OverlayAnimationSheet, OverlayCSP, triggerRenderProps, useOverlayLayer } from './baseui/overlayLayer';
 
 const POSITIONS = ['top', 'right', 'bottom', 'left'] as const;
-const DRAWER_TIMING = 'var(--ai-drawer-duration, 250ms) var(--ai-drawer-easing, ease)';
+const DRAWER_TIMING = 'var(--ai-drawer-duration) var(--ai-drawer-easing)';
 // Every position's keyframes in one stylesheet, so drawers on different
 // edges share it instead of overwriting each other's.
 const DRAWER_ANIMATIONS = [
   { className: 'ai-drawer-backdrop', enter: 'ai-fade-in', exit: 'ai-fade-out', timing: DRAWER_TIMING },
-  ...POSITIONS.map(p => ({ className: `ai-drawer-panel-${p}`, enter: `ai-slide-in-${p}`, exit: `ai-slide-out-${p}`, timing: DRAWER_TIMING })),
+  .../* @__PURE__ */ POSITIONS.map(p => ({ className: `ai-drawer-panel-${p}`, enter: `ai-slide-in-${p}`, exit: `ai-slide-out-${p}`, timing: DRAWER_TIMING })),
 ];
 
 /**
@@ -30,7 +36,7 @@ const DRAWER_ANIMATIONS = [
  * Opens from an edge of the viewport with a backdrop. Supports event bus control
  * via `aiBus.openDrawer(id)` / `aiBus.closeDrawer(id)`.
  */
-export interface DrawerProps {
+export interface DrawerProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /**
@@ -80,10 +86,13 @@ export const Drawer: React.FC<DrawerProps> = ({
   title,
   width: propWidth,
   zIndex: zIndexProp,
+  ...rest
 }) => {
   const id = useStableId(propId, 'drawer');
+  const strings = useLocaleStrings().drawer;
   const { container, zIndex } = useOverlayLayer('DRAWER', zIndexProp);
-  useOverlayAnimations('toolcrib-drawer-animations', DRAWER_ANIMATIONS);
+  // Surface mode (from React context, so the portal follows): level 2, content one level deeper. The panel has no edge to drop.
+  const surface = useSurfaceOverlay();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
@@ -108,46 +117,56 @@ export const Drawer: React.FC<DrawerProps> = ({
   const resolvedWidth = propWidth || 'var(--ai-drawer-width, 23.75rem)';
 
   const getPositionStyles = (): React.CSSProperties => {
-    const r = 'var(--ai-radius-lg, 0.75rem)';
+    const r = 'var(--ai-radius-lg)';
+    // Every edge is offset by the viewport inset (an app's own title bar, a
+    // device safe area), so the panel never covers it; sizes derive from the
+    // insets rather than 100vh/100vw.
+    const maxWidth = `calc(100vw - ${VIEWPORT_INSET.left} - ${VIEWPORT_INSET.right})`;
+    const maxHeight = `calc(100vh - ${VIEWPORT_INSET.top} - ${VIEWPORT_INSET.bottom})`;
     switch (position) {
       case 'left':
-        return { top: 0, left: 0, bottom: 0, width: resolvedWidth, height: '100vh', borderTopRightRadius: r, borderBottomRightRadius: r };
+        return { top: VIEWPORT_INSET.top, left: VIEWPORT_INSET.left, bottom: VIEWPORT_INSET.bottom, width: resolvedWidth, maxWidth, borderTopRightRadius: r, borderBottomRightRadius: r };
       case 'top':
-        return { top: 0, left: 0, right: 0, height: '20rem', width: '100vw', borderBottomLeftRadius: r, borderBottomRightRadius: r };
+        return { top: VIEWPORT_INSET.top, left: VIEWPORT_INSET.left, right: VIEWPORT_INSET.right, height: 'var(--ai-drawer-height)', maxHeight, borderBottomLeftRadius: r, borderBottomRightRadius: r };
       case 'bottom':
-        return { bottom: 0, left: 0, right: 0, height: '20rem', width: '100vw', borderTopLeftRadius: r, borderTopRightRadius: r };
+        return { bottom: VIEWPORT_INSET.bottom, left: VIEWPORT_INSET.left, right: VIEWPORT_INSET.right, height: 'var(--ai-drawer-height)', maxHeight, borderTopLeftRadius: r, borderTopRightRadius: r };
       case 'right':
       default:
-        return { top: 0, right: 0, bottom: 0, width: resolvedWidth, height: '100vh', borderTopLeftRadius: r, borderBottomLeftRadius: r };
+        return { top: VIEWPORT_INSET.top, right: VIEWPORT_INSET.right, bottom: VIEWPORT_INSET.bottom, width: resolvedWidth, maxWidth, borderTopLeftRadius: r, borderBottomLeftRadius: r };
     }
   };
 
   return (
     <OverlayCSP>
+      <OverlayAnimationSheet styleId="toolcrib-drawer-animations" parts={DRAWER_ANIMATIONS} />
       <BaseDialog.Root open={isOpen} onOpenChange={open => toggle(open)}>
         {/* render, not a wrapper div: trigger semantics and focus return land
             on the consumer's own element (see Modal). */}
         {trigger && <BaseDialog.Trigger {...triggerRenderProps(trigger)} />}
         <BaseDialog.Portal container={container}>
+        <PortalBoundary>
           <BaseDialog.Backdrop
-            // Test point (AGENTS.md: a data-testid over a guessed selector).
-            data-testid="drawer-backdrop"
+            // Test point (AGENTS.md: a data-ai-testid over a guessed selector).
+            data-ai-testid="drawer-backdrop"
             className="ai-drawer-backdrop"
             style={{
               position: 'fixed',
-              inset: 0,
+              // Inside the viewport inset, so an app's own title bar stays uncovered and usable.
+              ...VIEWPORT_EDGES,
               zIndex,
               background: 'rgba(0, 0, 0, 0.4)',
-              backdropFilter: 'blur(var(--ai-drawer-backdrop-blur, 0.125rem))',
+              backdropFilter: 'blur(var(--ai-drawer-backdrop-blur))',
             }}
           />
           <BaseDialog.Popup
+            {...pickDataAttributes(rest)}
             aria-modal="true"
             className={`ai-drawer-panel-${position}`}
-            style={{
+            data-ai-domain={surface.attrs['data-ai-domain'] ?? 'surface'}
+            style={readCorners({
               position: 'fixed',
-              background: 'var(--ai-bg-surface, #ffffff)',
-              boxShadow: 'var(--ai-shadow-lg, 0 1.25rem 1.5625rem -0.3125rem rgba(0,0,0,0.15))',
+              background: surface.background ?? 'var(--ai-color-surface)',
+              boxShadow: 'var(--ai-shadow-lg)',
               display: 'flex',
               flexDirection: 'column',
               zIndex: zIndex + 1,
@@ -158,34 +177,34 @@ export const Drawer: React.FC<DrawerProps> = ({
               // also being a containment boundary for what's inside it.
               contain: 'content',
               ...getPositionStyles(),
-            }}
+            })}
           >
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: 'var(--ai-padding-lg, 1rem 1.25rem)',
+                padding: 'var(--ai-padding-lg)',
                 margin: 'var(--ai-drawer-header-margin, 0)',
-                borderRadius: 'var(--ai-drawer-header-border-radius, 0)',
-                borderBottom: '0.0625rem solid var(--ai-border, #e5e7eb)',
-                background: 'var(--ai-bg-surface, #ffffff)',
+                ...cornerRadius('var(--ai-drawer-header-border-radius, 0)'),
+                borderBottom: 'thin solid var(--ai-color-border)',
+                background: surface.background ?? 'var(--ai-color-surface)',
               }}
             >
               <BaseDialog.Title
-                style={{ margin: 0, fontWeight: 'var(--ai-font-weight-bold, 700)', fontSize: '1.125rem', color: 'var(--ai-text-primary, #111827)' }}
+                style={{ margin: 0, fontWeight: 'var(--ai-font-weight-bold, 700)', fontSize: '1.125rem', color: 'var(--ai-color-text)' }}
               >
-                {title || 'Drawer Panel'}
+                {title || strings.defaultTitle}
               </BaseDialog.Title>
               <BaseDialog.Close
-                aria-label="Close"
+                aria-label={strings.closeDrawer}
                 className="ai-btn"
                 style={{
-                  background: 'transparent',
+                  background: paintBg('transparent'),
                   border: 'none',
                   fontSize: '1.25rem',
                   cursor: 'pointer',
-                  color: 'var(--ai-text-secondary, #6b7280)',
+                  color: 'var(--ai-color-text-muted)',
                   ['--ai-btn-bg' as string]: 'transparent',
                 }}
               >
@@ -193,10 +212,11 @@ export const Drawer: React.FC<DrawerProps> = ({
               </BaseDialog.Close>
             </div>
 
-            <div style={{ padding: 'var(--ai-padding-lg, 1.25rem)', flex: 1, color: 'var(--ai-text-primary, #111827)' }}>
+            <div style={{ padding: 'var(--ai-padding-lg)', flex: 1, color: 'var(--ai-color-text)' }}>
               <AIErrorBoundary componentName="Drawer">{children}</AIErrorBoundary>
             </div>
           </BaseDialog.Popup>
+        </PortalBoundary>
         </BaseDialog.Portal>
       </BaseDialog.Root>
     </OverlayCSP>

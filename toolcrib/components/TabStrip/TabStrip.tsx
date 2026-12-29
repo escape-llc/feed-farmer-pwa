@@ -4,14 +4,14 @@ import React, { useState, useRef, useEffect, type ReactNode } from 'react';
 import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { aiBus } from '../../eventBus/eventBus';
 import { useAIEvent } from '../../eventBus/useAIEvent';
-import { type StyleFreeAttributes } from '../../theme/safeProps';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type StyleFreeAttributes, type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, paintBg } from '../../theme/ruleReads';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceContainer } from '../../theme/SurfaceContext';
 import { useScrollOverflow } from '../shared/useScrollOverflow';
-import { TabThemeSlice, type TabSliceState } from './TabSlice';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
+import { ChoiceSeparator } from '../shared/ChoiceSeparator';
+import { tabGrouped, type TabSlicePatch } from './TabSlice';
+import { ComponentSheet } from '../../theme/styleWriter';
 
 /** Data shape for each tab in a `<TabStrip>`. */
 export interface TabItem {
@@ -37,7 +37,7 @@ export interface TabItem {
  * every change; it never reads panels back, so there's no prop-drilling of
  * "which tab is active" through a shared parent in either direction.
  */
-export interface TabStripProps {
+export interface TabStripProps extends DataAttributes {
   /**
    * Identifies this tab group for event bus coordination — every
    * `<TabStrip.Panel groupId={...}>` that should respond to this control
@@ -63,20 +63,21 @@ export interface TabStripProps {
    * whether this component is controlled or self-managed.
    */
   onChange?: (id: string) => void;
-  /** Per-instance overrides for variant, size, active-tab colour, and panel transition. */
-  overrides?: Partial<TabSliceState>;
+  /** Per-instance overrides for size and the active tab (variant, colour, edge). The panel transition is `<TabStrip.Panel>`'s own. */
+  overrides?: Omit<TabSlicePatch, 'panel'>;
 }
 
-/**
- * @manifest Scrollable tab header with filmstrip overflow. Use TabStrip.Panel for content
- * @manifestCategory Data Display
- */
-export const TabStrip: React.FC<TabStripProps> & {
-  Tab: React.FC<{ id: string; active?: boolean; onClick?: () => void; children: ReactNode; disabled?: boolean }>;
-  Panel: React.FC<TabPanelProps>;
-} = ({ id: groupId, items, activeId: controlledActiveId, defaultActiveId, onChange, overrides }) => {
-  const { vars } = useSliceOverrides(TabThemeSlice, overrides);
-  useInjectInteractionStyles();
+/** Props for the standalone `<TabStrip.Tab>` slot. */
+export interface TabStripTabProps extends DataAttributes {
+  id: string;
+  active?: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+}
+
+const TabStripRoot: React.FC<TabStripProps> = ({ id: groupId, items, activeId: controlledActiveId, defaultActiveId, onChange, overrides, ...rest }) => {
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(tabGrouped, overrides);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { canScrollLeft, canScrollRight, scrollBy } = useScrollOverflow(scrollContainerRef, [items]);
 
@@ -127,28 +128,35 @@ export const TabStrip: React.FC<TabStripProps> & {
     onChange?.(nextId);
   };
 
+  // Surface mode: the strip's frame takes a level and drops its edge (the tabs are not containers).
+  const surface = useSurfaceContainer();
+
   return (
     <BaseTabs.Root
+      {...pickDataAttributes(rest)}
+      {...surface.attrs}
       value={activeId}
       onValueChange={v => handleChange(String(v))}
       style={{
         display: 'flex',
         alignItems: 'center',
-        background: 'var(--ai-bg-container, #f9fafb)',
-        borderRadius: 'var(--ai-radius-lg, 0.5rem)',
-        border: '0.0625rem solid var(--ai-border, #e5e7eb)',
+        background: surface.background ?? 'var(--ai-color-surface-container)',
+        ...cornerRadius('var(--ai-radius-lg)'),
+        border:`${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
         // Vertical padding only -- horizontal breathing room now lives on
         // the scrollable <BaseTabs.List> below instead, so the scroll
         // buttons can sit flush against the frame's own left/right edges
         // (full height, matching the frame's own corner radius) rather
         // than floating as an inset chip inside a uniform padding box.
-        padding: 'var(--ai-padding-xs, 0.25rem) 0',
+        padding: 'var(--ai-padding-xs) 0',
         position: 'relative',
         userSelect: 'none',
         maxWidth: '100%',
         ...vars,
       }}
     >
+      <InstanceOverrideScope sliceId={tabGrouped.id} groups={overriddenGroups}>
+      {surface.wrap(<>
       {/* Filmstrip Left Scroll Button -- flush against the frame's left
           edge and full height, rounded only on the outer (left) corners
           so it reads as attached to the frame, not a floating pill. */}
@@ -163,16 +171,16 @@ export const TabStrip: React.FC<TabStripProps> & {
             justifyContent: 'center',
             alignSelf: 'stretch',
             width: '1.75rem',
-            borderRadius: 'var(--ai-radius-lg, 0.5rem) 0 0 var(--ai-radius-lg, 0.5rem)',
-            background: 'transparent',
+            ...cornerRadius('var(--ai-radius-lg) 0 0 var(--ai-radius-lg)'),
+            background: paintBg('transparent'),
             borderWidth: 0,
-            borderRight: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
+            borderRight: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
             cursor: 'pointer',
             fontSize: '0.75rem',
             flexShrink: 0,
             zIndex: 2,
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-container, #f9fafb)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface-container)',
           }}
         >
           ◀
@@ -198,37 +206,20 @@ export const TabStrip: React.FC<TabStripProps> & {
           msOverflowStyle: 'none',
           flex: 1,
           outline: 'none',
-          padding: '0 var(--ai-padding-xs, 0.25rem)',
+          padding: '0 var(--ai-padding-xs)',
         }}
       >
         {items.map((item, index) => {
           const isActive = item.id === activeId;
           const prevIsActive = index > 0 && items[index - 1].id === activeId;
-          // Hidden (not omitted) next to an active tab's colored background,
-          // where a divider line would look redundant — via opacity, not
-          // conditional rendering, so it still occupies its layout space
-          // either way. Conditionally mounting/unmounting it here used to
-          // change the filmstrip's total content width on every click
-          // (whichever divider sat next to the newly/previously active tab
-          // popped in or out), shifting every tab after it left or right —
-          // the same class of activeId-driven width change as the
-          // fontWeight fix above, just smaller in magnitude.
+          // Hidden next to an active tab's colored background, via opacity
+          // and never unmounted: a mount/unmount here changed the
+          // filmstrip's width on every click and shifted the tabs after it.
           const hideDivider = index === 0 || isActive || prevIsActive;
 
           return (
             <React.Fragment key={item.id}>
-              {index > 0 && (
-                <div
-                  style={{
-                    width: '0.0625rem',
-                    height: '1.125rem',
-                    background: 'var(--ai-border, #d1d5db)',
-                    opacity: hideDivider ? 0 : 0.7,
-                    flexShrink: 0,
-                    margin: '0 0.125rem',
-                  }}
-                />
-              )}
+              {index > 0 && <ChoiceSeparator hidden={hideDivider} gap="0.125rem" />}
               <BaseTabs.Tab
                 value={item.id}
                 disabled={item.disabled}
@@ -245,7 +236,7 @@ export const TabStrip: React.FC<TabStripProps> & {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.5rem',
-                  padding: 'var(--ai-tab-padding, 0.4375rem 0.875rem)',
+                  padding: 'var(--ai-tab-padding)',
                   fontSize: 'var(--ai-tab-font-size, 0.875rem)',
                   // Deliberately the SAME weight regardless of active state
                   // — background fill + color already signal which tab is
@@ -258,24 +249,21 @@ export const TabStrip: React.FC<TabStripProps> & {
                   // width change (see checkScroll/useAdaptiveSize above), a
                   // real overflow trigger too, not just a cosmetic wobble.
                   fontWeight: 'var(--ai-font-weight-semibold, 600)',
-                  color: isActive ? 'var(--ai-tab-active-color, #ffffff)' : 'var(--ai-tab-inactive-color, var(--ai-text-primary, #111827))',
+                  color: isActive ? 'var(--ai-tab-active-color, #ffffff)' : 'var(--ai-tab-inactive-color, var(--ai-color-text))',
                   // The active background and border are the sliding
                   // indicator's (#734), drawn behind every tab.
-                  background: 'transparent',
+                  background: paintBg('transparent'),
                   border: 'none',
                   position: 'relative',
                   zIndex: 1,
-                  borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md, 0.375rem))',
+                  borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md))',
                   cursor: item.disabled ? 'not-allowed' : 'pointer',
                   opacity: item.disabled ? 0.5 : 1,
                   whiteSpace: 'nowrap',
-                  // No inline transition -- .ai-tab-trigger's own shared
-                  // rule (interactionStyles.ts) already covers
-                  // background-color and is !important, so this would be
-                  // silently discarded outright, not just redundant
-                  // (issue #411).
+                  // No inline transition or outline -- .ai-tab-trigger's own
+                  // shared rules (interactionStyles.ts) set both, and an
+                  // inline declaration would override them (issue #411).
                   flexShrink: 0,
-                  outline: 'none',
                   // Same live color-mix hover as `.ai-btn` (see interactionStyles.ts),
                   // mixed over transparent: on the active tab the tint sits on
                   // top of the indicator.
@@ -302,14 +290,14 @@ export const TabStrip: React.FC<TabStripProps> & {
             width: 'var(--active-tab-width)',
             height: 'var(--active-tab-height)',
             boxSizing: 'border-box',
-            background: 'var(--ai-tab-active-bg, var(--ai-color-primary, #3b82f6))',
+            background: 'var(--ai-tab-active-bg, var(--ai-color-primary))',
             border: 'var(--ai-tab-active-border, none)',
-            borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md, 0.375rem))',
+            borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md))',
             pointerEvents: 'none',
             zIndex: 0,
             transitionProperty: 'left, top, width, height',
-            transitionDuration: 'var(--ai-transition-duration-normal, 0.22s)',
-            transitionTimingFunction: 'var(--ai-transition-easing, ease)',
+            transitionDuration: 'var(--ai-duration-normal)',
+            transitionTimingFunction: 'var(--ai-easing)',
           }}
         />
       </BaseTabs.List>
@@ -328,40 +316,43 @@ export const TabStrip: React.FC<TabStripProps> & {
             justifyContent: 'center',
             alignSelf: 'stretch',
             width: '1.75rem',
-            borderRadius: '0 var(--ai-radius-lg, 0.5rem) var(--ai-radius-lg, 0.5rem) 0',
-            background: 'transparent',
+            ...cornerRadius('0 var(--ai-radius-lg) var(--ai-radius-lg) 0'),
+            background: paintBg('transparent'),
             borderWidth: 0,
-            borderLeft: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
+            borderLeft: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
             cursor: 'pointer',
             fontSize: '0.75rem',
             flexShrink: 0,
             zIndex: 2,
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-container, #f9fafb)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface-container)',
           }}
         >
           ▶
         </button>
       )}
+      </>)}
+      </InstanceOverrideScope>
     </BaseTabs.Root>
   );
 };
 
-TabStrip.Tab = ({ active, onClick, children, disabled }) => (
+const TabStripTab: React.FC<TabStripTabProps> = ({ active, onClick, children, disabled, ...rest }) => (
   <button
+    {...pickDataAttributes(rest)}
     onClick={onClick}
     disabled={disabled}
     className="ai-btn"
     style={{
-      padding: 'var(--ai-padding-md, 0.5rem 1rem)',
-      borderRadius: 'var(--ai-radius-md, 0.375rem)',
+      padding: 'var(--ai-padding-md)',
+      ...cornerRadius('var(--ai-radius-md)'),
       border: 'none',
-      background: active ? 'var(--ai-color-primary, #3b82f6)' : 'transparent',
-      color: active ? 'var(--ai-color-primary-text, #ffffff)' : 'var(--ai-text-primary, #111827)',
+      background: paintBg(active ? 'var(--ai-color-primary)' : 'transparent'),
+      color: active ? 'var(--ai-color-on-primary)' : 'var(--ai-color-text)',
       fontWeight: active ? 'var(--ai-font-weight-bold, 700)' : 'var(--ai-font-weight-medium, 500)',
       cursor: disabled ? 'not-allowed' : 'pointer',
       opacity: disabled ? 0.5 : 1,
-      ['--ai-btn-bg' as string]: active ? 'var(--ai-color-primary, #3b82f6)' : 'transparent',
+      ['--ai-btn-bg' as string]: active ? 'var(--ai-color-primary)' : 'transparent',
     }}
   >
     {children}
@@ -395,6 +386,8 @@ export interface TabPanelProps extends StyleFreeAttributes<HTMLDivElement> {
    * @default false
    */
   fill?: boolean;
+  /** Per-instance override for this panel's switch animation; without it the panel reads the theme's. */
+  overrides?: Pick<TabSlicePatch, 'panel'>;
   children: ReactNode;
 }
 
@@ -429,34 +422,24 @@ const TAB_PANEL_STYLE_ID = 'toolcrib-tabstrip-panel-styles';
 // fix, not an inline style -- Panel can't set `style` on arbitrary
 // `children`, only a CSS selector reaches them generically regardless of
 // what a consumer puts inside.
-function injectTabPanelStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    TAB_PANEL_STYLE_ID,
-    `.ai-tabstrip-panel > * { flex-shrink: 0; }`,
-    targetDocument,
-    nonce
-  );
-}
+const TAB_PANEL_CSS = `.ai-tabstrip-panel > * { flex-shrink: 0; }`;
 
-export const TabPanel: React.FC<TabPanelProps> = ({ groupId, value, fill = false, children, ...props }) => {
+export const TabPanel: React.FC<TabPanelProps> = ({ groupId, value, fill = false, overrides, children, ...props }) => {
   const [isActive, setIsActive] = useState(false);
-  const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectTabPanelStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(tabGrouped, overrides);
 
   useAIEvent('tab:changed', (event) => {
     if (event.id === groupId) setIsActive(event.activeId === value);
   });
 
-  if (!isActive) return null;
-
+  // An inactive panel renders its sheet only.
   return (
-    <div
+    <>
+    <ComponentSheet id={TAB_PANEL_STYLE_ID} css={TAB_PANEL_CSS} />
+    {isActive && <div
       key={value}
-      role="tabpanel"
       {...props}
+      role="tabpanel"
       className="ai-tabstrip-panel"
       style={{
         width: '100%',
@@ -476,15 +459,28 @@ export const TabPanel: React.FC<TabPanelProps> = ({ groupId, value, fill = false
         ...(fill ? { flex: '1 1 0px', minHeight: 0 } : {}),
         display: 'flex',
         flexDirection: 'column',
-        animation: 'var(--ai-tab-panel-animation, ai-fade-in 0.22s ease)',
+        animation: 'var(--ai-tab-panel-animation, ai-fade-in var(--ai-duration-normal) var(--ai-easing))',
+        ...vars,
       }}
     >
-      {children}
-    </div>
+      <InstanceOverrideScope sliceId={tabGrouped.id} groups={overriddenGroups}>
+        {children}
+      </InstanceOverrideScope>
+    </div>}
+    </>
   );
 };
 
-TabStrip.Panel = TabPanel;
-
-TabStrip.Tab.displayName = 'TabStrip.Tab';
-TabStrip.Panel.displayName = 'TabStrip.Panel';
+/**
+ * @manifest Scrollable tab header with filmstrip overflow. Use TabStrip.Panel for content
+ * @manifestCategory Data Display
+ * @manifestConstraints unbound=Panel | TabStrip.Panel binds to its strip by groupId, so it can be placed anywhere, not only inside the strip
+ */
+export const TabStrip: React.FC<TabStripProps> & {
+  Tab: React.FC<TabStripTabProps>;
+  Panel: React.FC<TabPanelProps>;
+} = /* @__PURE__ */ Object.assign(TabStripRoot, {
+  Tab: /* @__PURE__ */ Object.assign(TabStripTab, { displayName: 'TabStrip.Tab' }),
+  Panel: /* @__PURE__ */ Object.assign(TabPanel, { displayName: 'TabStrip.Panel' }),
+  displayName: 'TabStrip',
+});

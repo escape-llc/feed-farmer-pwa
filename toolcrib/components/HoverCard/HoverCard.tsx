@@ -7,15 +7,24 @@
 import React, { type ReactNode, type ReactElement } from 'react';
 import { PreviewCard } from '@base-ui/react/preview-card';
 import { aiBus } from '../../eventBus/eventBus';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceOverlay } from '../../theme/SurfaceContext';
 import { AIErrorBoundary } from '../ErrorBoundary/AIErrorBoundary';
-import { HoverCardThemeSlice, type HoverCardSliceState } from './HoverCardSlice';
-import { ANCHORED_POP, OVERLAY_ARROW_CLASS, OverlayCSP, useOverlayAnimations, useOverlayArrowStyles, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+import { PortalBoundary } from '../../theme/portalBoundary';
+import { type SubthemeName } from '../../theme/subtheme';
+import { hoverCardGrouped, defaultHoverCardState, type HoverCardSlicePatch } from './HoverCardSlice';
+import { resolveSize } from '../../theme/scale';
+import { ANCHORED_POP, OVERLAY_ARROW_CLASS, OverlayAnimationSheet, OverlayArrowSheet, OverlayCSP, useAnchoredBoundary, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
 
-const BORDER = 'var(--ai-hovercard-border, 0.0625rem solid var(--ai-border, #e5e7eb))';
+const BORDER = 'var(--ai-hovercard-border)';
+// The border-mode width the slice default resolves to: the dropped edge's inline fallback. A function, not a constant:
+// reading the slice default at module scope would keep the slice (and its schema library) in every bundle.
+const edgeWidth = () => resolveSize('thickness', defaultHoverCardState.border.step === 'none' ? 'md' : defaultHoverCardState.border.step, 0.5);
 
 /**
- * Props for the `<HoverCard>` hover-triggered preview card.
+ * Props for the `<HoverCard>` hover-triggered preview card. `data-*` attributes land on the card (the popup), not the trigger.
  *
  * Unlike `<Tooltip>`, `content` may hold rich, interactive markup (a link,
  * an avatar + bio, a button) — the card doesn't disappear on pointer-down
@@ -27,7 +36,7 @@ const BORDER = 'var(--ai-hovercard-border, 0.0625rem solid var(--ai-border, #e5e
  * moves on through the page rather than into the card. Use `<Popup>` when
  * the content's buttons or links need to be keyboard-reachable.
  */
-export interface HoverCardProps {
+export interface HoverCardProps extends DataAttributes {
   /** Unique identifier for event bus targeting. */
   id?: string;
   /** Rich content shown inside the card. */
@@ -48,7 +57,7 @@ export interface HoverCardProps {
   /** Delay in milliseconds before the card closes after the pointer leaves. @default 300 */
   closeDelay?: number;
   /** Per-instance overrides for shadow depth and border. */
-  overrides?: Partial<HoverCardSliceState>;
+  overrides?: HoverCardSlicePatch & { subtheme?: SubthemeName };
 }
 
 /**
@@ -64,41 +73,54 @@ export const HoverCard: React.FC<HoverCardProps> = ({
   openDelay = 700,
   closeDelay = 300,
   overrides,
+  ...rest
 }) => {
-  const { vars } = useSliceOverrides(HoverCardThemeSlice, overrides);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(hoverCardGrouped, overrides);
+  // Surface mode (from React context, so the portal follows): level 2, no border.
+  // An instance `border` override is an explicit border choice: the card keeps its line.
+  const surface = useSurfaceOverlay(overrides?.border !== undefined);
+  const border = surface.dropEdge ? `var(--ai-edge-width, ${edgeWidth()}) solid var(--ai-color-border)` : BORDER;
   const { container, zIndex } = useOverlayLayer('TOOLTIP');
-  useOverlayArrowStyles();
-  useOverlayAnimations('toolcrib-hovercard-animations-baseui', [{ className: 'ai-hovercard-content', ...ANCHORED_POP }]);
-
+  const boundary = useAnchoredBoundary();
   return (
     <OverlayCSP>
+      <OverlayArrowSheet />
+      <OverlayAnimationSheet styleId="toolcrib-hovercard-animations-baseui" parts={[{ className: 'ai-hovercard-content', ...ANCHORED_POP }]} />
       <PreviewCard.Root onOpenChange={open => aiBus.emit(open ? 'hovercard:shown' : 'hovercard:hidden', { id })}>
         <PreviewCard.Trigger render={children} delay={openDelay} closeDelay={closeDelay} />
         <PreviewCard.Portal container={container}>
-          <PreviewCard.Positioner side={side} align={align} sideOffset={8} style={{ zIndex }}>
+        <PortalBoundary instance={{ subtheme: overrides?.subtheme }}>
+          <PreviewCard.Positioner {...boundary} side={side} align={align} sideOffset={8} style={{ zIndex }}>
             <PreviewCard.Popup
+              {...pickDataAttributes(rest)}
               className="ai-focus-ring ai-hovercard-content"
+              data-ai-domain="surface"
+              {...surface.attrs}
               style={{
-                background: 'var(--ai-bg-surface, #ffffff)',
-                border: BORDER,
-                boxShadow: 'var(--ai-hovercard-shadow, 0 0.625rem 1.5625rem -0.3125rem rgba(0,0,0,0.15))',
-                borderRadius: 'var(--ai-radius-md, 0.375rem)',
-                padding: 'var(--ai-padding-lg, 0.75rem)',
+                background: surface.background ?? 'var(--ai-color-surface)',
+                border,
+                boxShadow: 'var(--ai-hovercard-shadow)',
+                ...cornerRadius('var(--ai-radius-md)'),
+                padding: 'var(--ai-padding-lg)',
                 maxWidth: '20rem',
-                outline: 'none',
                 // Not paint containment: it would clip the arrow (see
-                // useOverlayArrowStyles).
+                // OverlayArrowSheet).
                 contain: 'layout style',
                 ...vars,
               }}
             >
-              <AIErrorBoundary componentName="HoverCard">{content}</AIErrorBoundary>
+              <AIErrorBoundary componentName="HoverCard">
+                <InstanceOverrideScope sliceId={hoverCardGrouped.id} groups={overriddenGroups}>
+                  {content}
+                </InstanceOverrideScope>
+              </AIErrorBoundary>
               <PreviewCard.Arrow
                 className={OVERLAY_ARROW_CLASS}
-                style={{ ['--ai-arrow-bg' as string]: 'var(--ai-bg-surface, #ffffff)', ['--ai-arrow-border' as string]: BORDER }}
+                style={{ ['--ai-arrow-bg' as string]: surface.background ?? 'var(--ai-color-surface)', ['--ai-arrow-border' as string]: border }}
               />
             </PreviewCard.Popup>
           </PreviewCard.Positioner>
+        </PortalBoundary>
         </PreviewCard.Portal>
       </PreviewCard.Root>
     </OverlayCSP>

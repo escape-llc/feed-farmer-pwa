@@ -1,57 +1,38 @@
 'use client';
 
-import React, { useEffect, useState, type ReactNode } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible';
 import { aiBus } from '../../eventBus/eventBus';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
 import { useAIEvent } from '../../eventBus/useAIEvent';
 import { useOwnEmit } from '../../eventBus/useOwnEmit';
 import { useStableId } from '../shared/useStableId';
-import { getSparseVariables } from '../../theme/slice';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
-import { CollapsibleThemeSlice, type CollapsibleSliceState } from './CollapsibleSlice';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { ComponentSheet } from '../../theme/styleWriter';
+import { CONTROL_RESET, cornerRadius, paintBg } from '../../theme/ruleReads';
+import { collapsibleGrouped, type CollapsibleSlicePatch } from './CollapsibleSlice';
 
 const COLLAPSIBLE_STYLE_ID = 'toolcrib-collapsible-styles';
 
-// Same rationale as Accordion's own injectAccordionStyles (and Toast's
-// injectToastAnimations before that): the expand/collapse animation needs a
-// *different* keyframe depending on [data-open]/[data-closed] (Base UI, #702), which an
-// inline style.animation can't express (its value doesn't change between
-// renders just because a data-attribute did, so the browser never restarts
-// it) -- only a real stylesheet rule reacting to the attribute change can.
-// This component previously had no CSS height animation at all (reported
-// directly: "the Collapsible component does not animate") -- the
-// primitive's own state toggling just showed/hid the panel instantly.
-function injectCollapsibleStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    COLLAPSIBLE_STYLE_ID,
-    `
-    @keyframes ai-collapsible-slide-down {
-      from { height: 0; opacity: 0; }
-      to { height: var(--collapsible-panel-height); opacity: 1; }
-    }
+// The expand/collapse animation needs a *different* keyframe depending on
+// [data-open]/[data-closed] (Base UI, #702), which an inline style.animation
+// can't express (its value doesn't change between renders just because a
+// data-attribute did, so the browser never restarts it) -- only a real
+// stylesheet rule reacting to the attribute change can. The open half is in
+// collapsibleFirstPaint.ts.
+const COLLAPSIBLE_CSS = `
     @keyframes ai-collapsible-slide-up {
       from { height: var(--collapsible-panel-height); opacity: 1; }
       to { height: 0; opacity: 0; }
     }
     .ai-collapsible-content {
-      overflow: hidden;
       /* Keyframe-driven: the theme-wide transition rule would give Base UI a second animation type to detect on this panel (it warns, and has to guess which one to wait on). */
       transition: none;
     }
-    .ai-collapsible-content[data-open] {
-      animation: ai-collapsible-slide-down 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
     .ai-collapsible-content[data-closed] {
-      animation: ai-collapsible-slide-up 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      animation: ai-collapsible-slide-up var(--ai-duration-normal) var(--ai-easing-emphasized);
     }
-    `,
-    targetDocument,
-    nonce
-  );
-}
+`;
 
 /**
  * Props for the `<Collapsible>` single expand/collapse panel.
@@ -60,7 +41,7 @@ function injectCollapsibleStyles(targetDocument?: Document, nonce?: string): voi
  * this is for a single standalone disclosure (e.g. "Show more options"),
  * controllable via `aiBus` the same way `<Modal>`/`<Drawer>` are.
  */
-export interface CollapsibleProps {
+export interface CollapsibleProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Clickable header content that toggles the panel. */
@@ -76,7 +57,7 @@ export interface CollapsibleProps {
   /** If true, the trigger is non-interactive and the panel can't be toggled. */
   disabled?: boolean;
   /** Per-instance override for header/content padding. */
-  overrides?: Partial<CollapsibleSliceState>;
+  overrides?: CollapsibleSlicePatch;
 }
 
 /**
@@ -92,15 +73,10 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   onOpenChange,
   disabled = false,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'collapsible');
-  const collapsibleVars = getSparseVariables(CollapsibleThemeSlice, overrides ?? {});
-  const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectCollapsibleStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
-  useInjectInteractionStyles();
+  const { vars: collapsibleVars, groups: overriddenGroups } = useInstanceScopedOverrides(collapsibleGrouped, overrides);
   const [internalIsOpen, setInternalIsOpen] = useState(defaultOpen);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
@@ -126,43 +102,45 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   });
 
   return (
+    <>
+    <ComponentSheet id={COLLAPSIBLE_STYLE_ID} css={COLLAPSIBLE_CSS} />
     <BaseCollapsible.Root
+      {...pickDataAttributes(rest)}
       open={isOpen}
       onOpenChange={open => handleOpenChange(open)}
       disabled={disabled}
       style={{ width: '100%', ...collapsibleVars }}
     >
+      <InstanceOverrideScope sliceId={collapsibleGrouped.id} groups={overriddenGroups}>
       <BaseCollapsible.Trigger
         className="ai-btn"
         style={{
-          all: 'unset',
+          ...CONTROL_RESET,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           width: '100%',
           boxSizing: 'border-box',
-          padding: 'var(--ai-collapsible-header-padding, 0.875rem 1.125rem)',
-          borderRadius: 'var(--ai-radius-md, 0.375rem)',
-          background: 'var(--ai-bg-container, #f9fafb)',
+          padding: 'var(--ai-collapsible-header-padding)',
+          ...cornerRadius('var(--ai-radius-md)'),
+          background: paintBg('var(--ai-color-surface-container)'),
           fontWeight: 'var(--ai-font-weight-semibold, 600)',
           fontSize: '0.9rem',
-          color: 'var(--ai-text-primary, #111827)',
+          color: 'var(--ai-color-text)',
           cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.6 : 1,
-          // No inline transition here -- .ai-btn's own shared rule
-          // (interactionStyles.ts) already covers background-color and
-          // is !important, so this component's own attempt would be
-          // silently discarded outright, not just redundant (issue #411).
-          ['--ai-btn-bg' as string]: 'var(--ai-bg-container, #f9fafb)',
+          // No inline outline or transition -- .ai-btn's own shared rule
+          // (interactionStyles.ts) declares both (issue #411).
+          ['--ai-btn-bg' as string]: 'var(--ai-color-surface-container)',
         }}
       >
         <span>{trigger}</span>
         <span
           style={{
             fontSize: '0.75rem',
-            color: 'var(--ai-text-secondary, #6b7280)',
+            color: 'var(--ai-color-text-muted)',
             transform: isOpen ? 'rotate(180deg)' : 'none',
-            transition: 'transform var(--ai-transition-duration-fast, 0.15s) var(--ai-transition-easing, ease)',
+            transition: 'transform var(--ai-duration-fast) var(--ai-easing)',
           }}
         >
           ▼
@@ -185,14 +163,16 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
       >
         <div
           style={{
-            padding: 'var(--ai-collapsible-content-padding, 1rem 1.125rem)',
+            padding: 'var(--ai-collapsible-content-padding)',
             fontSize: '0.875rem',
-            color: 'var(--ai-text-primary, #111827)',
+            color: 'var(--ai-color-text)',
           }}
         >
           {children}
         </div>
       </BaseCollapsible.Panel>
+      </InstanceOverrideScope>
     </BaseCollapsible.Root>
+    </>
   );
 };

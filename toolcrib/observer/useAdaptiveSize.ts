@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, type RefObject } from 'react';
-import { observerManager, type ObservedElementConfig } from './observerManager';
+import { getObserverManager, type ObservedElementConfig } from './observerManager';
 import { useAIEvent } from '../eventBus/useAIEvent';
 
 /** @barrelExport */
@@ -12,9 +12,24 @@ export interface AdaptiveSizeResult {
   isIntersecting: boolean;
 }
 
+/** `el`'s content-box size, matching ResizeObserver's `contentRect`. */
+function contentBoxSize(el: HTMLElement): { width: number; height: number } {
+  const style = (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+  const px = (v: string) => parseFloat(v) || 0;
+  return {
+    width: Math.max(0, el.clientWidth - px(style.paddingLeft) - px(style.paddingRight)),
+    height: Math.max(0, el.clientHeight - px(style.paddingTop) - px(style.paddingBottom)),
+  };
+}
+
+/**
+ * Tracks `ref`'s content-box size (the box ResizeObserver's `contentRect`
+ * reports: no padding, border or scrollbar), its `scrollHeight`, and whether
+ * it is intersecting the viewport.
+ */
 export function useAdaptiveSize(
   ref: RefObject<HTMLElement | null>,
-  config: ObservedElementConfig = {}
+  config: Omit<ObservedElementConfig, 'intersection'> = {}
 ): AdaptiveSizeResult {
   const [size, setSize] = useState<AdaptiveSizeResult>({
     width: 0,
@@ -27,13 +42,11 @@ export function useAdaptiveSize(
     let cancelled = false;
     let rafId: number | null = null;
     let attempts = 0;
-    // The specific element actually passed to observerManager.observe(),
-    // captured here rather than re-reading ref.current at cleanup time --
-    // if the ref's own .current somehow pointed to a DIFFERENT node by
-    // then, unobserving THAT one instead would leave the real observed
-    // element tracked forever and unobserve a node that was never
-    // observed in the first place.
-    let observedEl: HTMLElement | null = null;
+    // The remover for the registration observerManager.observe() made, kept
+    // here rather than re-reading ref.current at cleanup time: if the ref
+    // pointed at a different node by then, cleanup would leave the real
+    // observed element tracked forever.
+    let stopObserving: (() => void) | null = null;
     // A handful of frames is plenty for a portal target to finish
     // attaching (see this loop's own comment below) without risking a
     // real infinite retry loop for a ref that's genuinely never assigned.
@@ -63,17 +76,21 @@ export function useAdaptiveSize(
         return;
       }
 
-      // Initial measurement
-      const rect = el.getBoundingClientRect();
+      // Initial measurement, in the same box every later element:resized
+      // reports (ResizeObserver's contentRect: the content box, without
+      // padding, border or scrollbar, and untransformed).
+      // getBoundingClientRect() measured the border box, so a padded or
+      // bordered element's size jumped once the first resize event
+      // arrived, with no layout change (#981).
+      const { width, height } = contentBoxSize(el);
       setSize(prev => ({
         ...prev,
-        width: rect.width,
-        height: rect.height,
+        width,
+        height,
         contentHeight: el.scrollHeight,
       }));
 
-      observerManager.observe(el, config);
-      observedEl = el;
+      stopObserving = getObserverManager().observe(el, config);
     };
 
     trySetup();
@@ -81,16 +98,19 @@ export function useAdaptiveSize(
     return () => {
       cancelled = true;
       if (rafId !== null) cancelAnimationFrame(rafId);
-      if (observedEl) observerManager.unobserve(observedEl);
+      // Removes only this hook's registration; another hook on the same element keeps its own (#982).
+      stopObserving?.();
     };
     // Deliberately destructured, not the whole `config` object -- `config`
     // has a default parameter value (`= {}`), so a caller who omits it
     // gets a brand-new object every render; depending on the object
     // itself would re-run this effect (and re-subscribe to the observer)
-    // on every render for that common case. Every field ObservedElementConfig
-    // actually declares (id/debounceMs/enableIntersection) is already listed
-    // individually below, so nothing is silently going stale -- confirmed
-    // against that interface's own shape, not assumed.
+    // on every render for that common case. The fields that decide what this
+    // hook observes (id/debounceMs/enableIntersection) are listed individually
+    // below. `intersection` is excluded from the config type: this hook acts
+    // only on default-set events, so a custom options set would never reach it
+    // (use `useInView` for that). `mutationOptions` is not listed either; this
+    // hook never sets it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref, config.id, config.debounceMs, config.enableIntersection]);
 
@@ -106,7 +126,8 @@ export function useAdaptiveSize(
   });
 
   useAIEvent('element:intersected', event => {
-    if (ref.current && event.target === ref.current) {
+    // Only the default options set's events: another registration on this element with its own options (useInView) must not flip isIntersecting.
+    if (event.intersectionSet === undefined && ref.current && event.target === ref.current) {
       setSize(prev => ({
         ...prev,
         isIntersecting: event.isIntersecting,

@@ -2,11 +2,14 @@
 
 import React, { useRef, useState, useEffect, type ReactNode } from 'react';
 import { aiBus } from '../../eventBus/eventBus';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius, paintBg } from '../../theme/ruleReads';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { useScrollOverflow } from '../shared/useScrollOverflow';
 import { useStableId } from '../shared/useStableId';
-import { TabThemeSlice, type TabSliceState } from '../TabStrip/TabSlice';
+import { useLocaleStrings } from '../Locale/LocaleContext';
+import { useSurfaceContainer, frameStyle } from '../../theme/SurfaceContext';
+import { tabGrouped, type TabSlicePatch } from '../TabStrip/TabSlice';
 
 /** Data shape for each thumbnail in a `<Filmstrip>`. */
 export interface FilmstripItem {
@@ -28,7 +31,7 @@ export interface FilmstripItem {
  * instead of tab labels — the same controlled/uncontrolled `activeId`/
  * `defaultActiveId`/`onChange` convention, no compositional panel side.
  */
-export interface FilmstripProps {
+export interface FilmstripProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Array of thumbnail definitions to render. */
@@ -44,14 +47,18 @@ export interface FilmstripProps {
    * @default '4rem'
    */
   thumbnailSize?: string;
+  /** Accessible name of the thumbnail listbox. Give each filmstrip on a page its own. @default the locale's `filmstrip.label` ("Filmstrip") */
+  'aria-label'?: string;
+  /** Id of an element that names the thumbnail listbox; wins over `aria-label`. */
+  'aria-labelledby'?: string;
   /**
    * Per-instance overrides for the active-item indicator. Reuses
    * `<TabStrip>`'s own registered `ThemeSlice` (its active-indicator
-   * tokens — `variant`/`size` are ignored here) rather than a second,
-   * parallel slice, so a filmstrip's active-thumbnail ring always matches
-   * the app's tab styling.
+   * tokens; only the `active` group's colour and radius show here) rather
+   * than a second, parallel slice, so a filmstrip's active-thumbnail ring
+   * always matches the app's tab styling.
    */
-  overrides?: Partial<TabSliceState>;
+  overrides?: Omit<TabSlicePatch, 'panel'>;
 }
 
 /**
@@ -59,6 +66,7 @@ export interface FilmstripProps {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Build a second horizontally-scrollable-strip-with-overflow-arrows implementation for a row of media thumbnails
  * @manifestAntiPatternInstead Use `<Filmstrip>` — shares `<TabStrip>`'s own `useScrollOverflow` hook and active-indicator theming, not a parallel implementation that can drift from it
+ * @manifestAntiPatternDetect Grep for a horizontally scrolling thumbnail row (`overflow-x: auto` or `scrollBy`/`scrollLeft`) with its own prev/next arrows; read each match
  */
 export const Filmstrip: React.FC<FilmstripProps> = ({
   id: propId,
@@ -67,13 +75,22 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
   defaultActiveId,
   onChange,
   thumbnailSize = '4rem',
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'filmstrip');
-  const { vars } = useSliceOverrides(TabThemeSlice, overrides);
-  useInjectInteractionStyles();
+  const strings = useLocaleStrings().filmstrip;
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(tabGrouped, overrides);
+  const surface = useSurfaceContainer({ drawsBorder: false });
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { canScrollLeft, canScrollRight, scrollBy } = useScrollOverflow(scrollContainerRef, [items]);
+  // #1159: an arrow that holds keyboard focus when the strip reaches its end
+  // stays mounted (aria-disabled) so focus is not dropped to body; it
+  // unmounts once focus leaves. Mouse users never focus-hold, so see no change.
+  const [leftFocused, setLeftFocused] = useState(false);
+  const [rightFocused, setRightFocused] = useState(false);
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const [internalActiveId, setInternalActiveId] = useState(defaultActiveId ?? items[0]?.id ?? '');
@@ -148,11 +165,14 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
         ...vars,
       }}
     >
-      {canScrollLeft && (
+      {(canScrollLeft || leftFocused) && (
         <button
           type="button"
-          onClick={() => scrollBy(-180)}
-          aria-label="Scroll filmstrip left"
+          onClick={() => { if (!canScrollLeft) return; scrollBy(-180); }}
+          onFocus={() => setLeftFocused(true)}
+          onBlur={() => setLeftFocused(false)}
+          aria-disabled={canScrollLeft ? undefined : true}
+          aria-label={strings.scrollLeft}
           className="ai-btn"
           style={{
             display: 'flex',
@@ -160,16 +180,17 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
             justifyContent: 'center',
             width: '1.75rem',
             height: '1.75rem',
-            borderRadius: 'var(--ai-radius-md, 0.375rem)',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
-            cursor: 'pointer',
+            ...cornerRadius('var(--ai-radius-md)'),
+            background: paintBg('var(--ai-color-surface)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
+            cursor: canScrollLeft ? 'pointer' : 'not-allowed',
+            opacity: canScrollLeft ? 1 : 0.4,
             fontSize: '0.75rem',
-            boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.125rem rgba(0,0,0,0.05))',
+            boxShadow: 'var(--ai-shadow-sm)',
             flexShrink: 0,
             zIndex: 2,
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
           }}
         >
           ◀
@@ -177,10 +198,12 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
       )}
 
       <div
+        {...pickDataAttributes(rest)}
         ref={scrollContainerRef}
         role="listbox"
         aria-orientation="horizontal"
-        aria-label="Filmstrip"
+        aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? strings.label)}
+        aria-labelledby={ariaLabelledBy}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -193,7 +216,8 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
           outline: 'none',
         }}
       >
-        {items.map((item, index) => {
+        <InstanceOverrideScope sliceId={tabGrouped.id} groups={overriddenGroups}>
+        {surface.wrap(items.map((item, index) => {
           const isActive = item.id === activeId;
           return (
             <button
@@ -211,6 +235,8 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
               onClick={() => !item.disabled && handleChange(item.id)}
               onKeyDown={e => handleItemKeyDown(e, index)}
               className="ai-btn"
+              // An inactive thumbnail is a frame one level down; the active one keeps its accent ring (a kept edge).
+              {...(isActive ? {} : surface.attrs)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -220,30 +246,37 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
                 padding: 0,
                 overflow: 'hidden',
                 flexShrink: 0,
-                borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md, 0.375rem))',
+                borderRadius: 'var(--ai-tab-border-radius, var(--ai-radius-md))',
                 border: isActive
-                  ? `0.125rem solid var(--ai-tab-active-color, var(--ai-color-primary, #3b82f6))`
-                  : '0.0625rem solid var(--ai-border, #d1d5db)',
+                  ? `0.125rem solid var(--ai-tab-active-color, var(--ai-color-primary))`
+                  : 'thin solid var(--ai-color-border)',
                 cursor: item.disabled ? 'not-allowed' : 'pointer',
                 opacity: item.disabled ? 0.5 : 1,
                 // No inline transition -- .ai-btn's own shared rule
-                // (interactionStyles.ts) already covers border-color and
-                // is !important, so this would be silently discarded
-                // outright, not just redundant (issue #411).
-                ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+                // (interactionStyles.ts) already covers border-color, and an
+                // inline declaration would override it (issue #411).
+                ['--ai-btn-bg' as string]: !isActive && surface.background ? surface.background : 'var(--ai-color-surface)',
+                ...(isActive ? {} : frameStyle(surface)),
+                // Declared so the hover rule can repaint the thumbnail;
+                // unframed, `revert` leaves it on the browser's button fill.
+                background: paintBg((!isActive && surface.level !== null && surface.background) || 'revert'),
               }}
             >
               {item.content}
             </button>
           );
-        })}
+        }))}
+        </InstanceOverrideScope>
       </div>
 
-      {canScrollRight && (
+      {(canScrollRight || rightFocused) && (
         <button
           type="button"
-          onClick={() => scrollBy(180)}
-          aria-label="Scroll filmstrip right"
+          onClick={() => { if (!canScrollRight) return; scrollBy(180); }}
+          onFocus={() => setRightFocused(true)}
+          onBlur={() => setRightFocused(false)}
+          aria-disabled={canScrollRight ? undefined : true}
+          aria-label={strings.scrollRight}
           className="ai-btn"
           style={{
             display: 'flex',
@@ -251,16 +284,17 @@ export const Filmstrip: React.FC<FilmstripProps> = ({
             justifyContent: 'center',
             width: '1.75rem',
             height: '1.75rem',
-            borderRadius: 'var(--ai-radius-md, 0.375rem)',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            color: 'var(--ai-text-primary, #111827)',
-            cursor: 'pointer',
+            ...cornerRadius('var(--ai-radius-md)'),
+            background: paintBg('var(--ai-color-surface)'),
+            border: 'thin solid var(--ai-color-border)',
+            color: 'var(--ai-color-text)',
+            cursor: canScrollRight ? 'pointer' : 'not-allowed',
+            opacity: canScrollRight ? 1 : 0.4,
             fontSize: '0.75rem',
-            boxShadow: 'var(--ai-shadow-sm, 0 0.0625rem 0.125rem rgba(0,0,0,0.05))',
+            boxShadow: 'var(--ai-shadow-sm)',
             flexShrink: 0,
             zIndex: 2,
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
           }}
         >
           ▶

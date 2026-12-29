@@ -1,3 +1,4 @@
+'use client';
 import type { ParsedFeed, ParsedFeedItem } from './types';
 
 /**

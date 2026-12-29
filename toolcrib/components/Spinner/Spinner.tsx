@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { type StyleFreeAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { useResolvedSubtheme } from '../../theme/useSliceOverrides';
 import { resolveSubtheme, type SubthemeName } from '../../theme/subtheme';
 import { useLocaleStrings } from '../Locale/LocaleContext';
@@ -25,6 +26,7 @@ const SIZE_DIAMETER: Record<NonNullable<SpinnerProps['size']>, string> = {
  * @manifestCategory Data Display
  * @manifestAntiPatternAvoid Hand-roll a spinning-border `<div>` for indeterminate loading
  * @manifestAntiPatternInstead Use `<Spinner>` — already animates off the shared keyframes, not a one-off duration
+ * @manifestAntiPatternDetect Grep for `animation: spin`, `@keyframes spin` and `border-top-color` on a rounded `<div>`; read each match
  */
 export const Spinner: React.FC<SpinnerProps> = ({ size = 'md', subtheme: instanceSubtheme, ...props }) => {
   const strings = useLocaleStrings().spinner;
@@ -41,10 +43,10 @@ export const Spinner: React.FC<SpinnerProps> = ({ size = 'md', subtheme: instanc
         display: 'inline-block',
         width: diameter,
         height: diameter,
-        borderRadius: '999rem',
-        border: '0.1875rem solid var(--ai-bg-container, #e5e7eb)',
-        borderTopColor: subthemeColors ? subthemeColors.main : 'var(--ai-color-primary, #3b82f6)',
-        animation: 'ai-spin 0.8s linear infinite',
+        ...cornerRadius('999rem'),
+        border: '0.1875rem solid var(--ai-color-surface-container)',
+        borderTopColor: subthemeColors ? subthemeColors.main : 'var(--ai-color-primary)',
+        animation: 'ai-spin var(--ai-duration-loop-spin) linear infinite',
       }}
     />
   );

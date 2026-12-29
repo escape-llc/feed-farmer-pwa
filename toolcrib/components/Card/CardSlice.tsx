@@ -1,66 +1,80 @@
 import { type ThemeSlice } from '../../theme/slice';
+import { defineGroupedSlice, type SliceState, type SlicePatch } from '../../theme/groupedSlice';
+import { type Size5, type SizeNone } from '../../theme/scale';
+import { spacingGroup } from '../../theme/groups/spacingGroup';
+import { roleFillGroup } from '../../theme/groups/surfaceRoleGroup';
+import { edgeGroup, type EdgeWidth } from '../../theme/groups/edgeGroup';
 
 declare module '../../theme/sliceStateMap' {
   interface ToolcribSliceStateMap {
     card: Partial<CardSliceState>;
   }
+  interface ToolcribSlicePatchMap {
+    card: CardSlicePatch;
+  }
 }
 
 /** @barrelExport */
-export type CardPadding = 'compact' | 'normal' | 'spacious';
-export type CardHeaderStyle = 'flush' | 'bordered' | 'subtle-bg';
+export type CardPadding = Size5 | SizeNone;
+export type CardHeaderBorderWidth = EdgeWidth;
+/** The header's fill: none (the card's own surface) or a subtle tone. Independent of its bottom line. */
+export type CardHeaderPaint = 'none' | 'tone';
 
-export interface CardSliceState {
-  padding: CardPadding;
-  headerStyle: CardHeaderStyle;
+/** The header's fill group: owns `--ai-card-header-bg`. */
+export interface CardHeaderFill {
+  paint: CardHeaderPaint;
 }
 
-export interface CardCSSVariables extends Record<string, string> {
-  '--ai-card-padding': string;
-  '--ai-card-header-padding': string;
-  '--ai-card-header-bg': string;
-  '--ai-card-header-border': string;
-}
+/** Block, inline factors of `--ai-unit-space`. */
+const PADDING_BLOCK_FACTOR = 2.5;
+const PADDING_INLINE_FACTOR = 3;
+const PADDING_FACTORS = [PADDING_BLOCK_FACTOR, PADDING_INLINE_FACTOR];
 
-export const defaultCardState: CardSliceState = {
-  padding: 'normal',
-  headerStyle: 'bordered',
-};
+const spacing = /* @__PURE__ */ spacingGroup({
+  sites: {
+    '--ai-card-padding': PADDING_FACTORS,
+    '--ai-card-header-padding': PADDING_FACTORS,
+    // The content's two sides apart (a part writes `padding-block` and `padding-inline` as longhands): the inline one is
+    // the inset a container directly inside the content takes over, the block one the content's own top and bottom.
+    '--ai-card-padding-block': [PADDING_BLOCK_FACTOR],
+    '--ai-card-inset': [PADDING_INLINE_FACTOR],
+  },
+  none: true,
+  defaultStep: 'md',
+});
 
-const paddingMap: Record<CardPadding, string> = {
-  compact: '0.75rem 1rem',
-  normal: '1.25rem 1.5rem',
-  spacious: '1.75rem 2.25rem',
-};
+/** The header fill is a surface role (`none` is no fill, `tone` is the container surface), never a color. */
+const headerPaint = /* @__PURE__ */ roleFillGroup({
+  var: '--ai-card-header-bg',
+  field: 'paint',
+  options: { none: 'none', tone: 'container' },
+  defaultOption: 'none',
+});
 
-export function getCardVariables(state: CardSliceState = defaultCardState): CardCSSVariables {
-  const { padding, headerStyle } = state;
+const headerEdge = /* @__PURE__ */ edgeGroup({ var: '--ai-card-header-border', defaultValue: { line: 'solid', width: 'hairline' } });
 
-  let headerBg = 'transparent';
-  let headerBorder = '0.0625rem solid var(--ai-border, #e5e7eb)';
-
-  if (headerStyle === 'flush') {
-    headerBorder = 'none';
-  } else if (headerStyle === 'subtle-bg') {
-    headerBg = 'var(--ai-bg-container, #f9fafb)';
-  }
-
-  return {
-    '--ai-card-padding': paddingMap[padding] || paddingMap.normal,
-    '--ai-card-header-padding': paddingMap[padding] || paddingMap.normal,
-    '--ai-card-header-bg': headerBg,
-    '--ai-card-header-border': headerBorder,
-  };
-}
-
-export const CardThemeSlice: ThemeSlice<CardSliceState, CardCSSVariables> = {
+export const cardGrouped = /* @__PURE__ */ defineGroupedSlice({
   id: 'card',
   name: '🃏 Card Padding & Header Layout',
   category: 'Containers',
-  defaultState: defaultCardState,
-  getCSSVariables: getCardVariables,
-  fieldVars: {
-    padding: ['--ai-card-padding', '--ai-card-header-padding'],
-    headerStyle: ['--ai-card-header-bg', '--ai-card-header-border'],
-  },
-};
+  groups: { spacing, headerPaint, headerEdge },
+});
+
+export type CardSliceGroups = typeof cardGrouped.groups;
+/** The card slice state: `{ spacing; headerPaint; headerEdge }`. */
+export type CardSliceState = SliceState<CardSliceGroups>;
+/** A card override: any subset of the groups; a group replaces the theme's whole. */
+export type CardSlicePatch = SlicePatch<CardSliceGroups>;
+
+export const defaultCardState: CardSliceState = /* @__PURE__ */ (() => cardGrouped.defaultState)();
+
+export function getCardVariables(state: CardSliceState = defaultCardState): Record<string, string> {
+  return cardGrouped.theme.getCSSVariables(state);
+}
+
+// An object literal (with literal id and name) because the docs generator reads slice id/name statically.
+export const CardThemeSlice: ThemeSlice<CardSliceState, Record<string, string>, CardSlicePatch> = /* @__PURE__ */ (() => ({
+  ...cardGrouped.theme,
+  id: 'card',
+  name: '🃏 Card Padding & Header Layout',
+}))();

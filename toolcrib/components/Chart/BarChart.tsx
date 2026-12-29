@@ -7,15 +7,17 @@ import { BarRounded } from '@visx/shape';
 import { AxisBottom, AxisLeft } from '@visx/axis';
 import { useTooltip } from '@visx/tooltip';
 import { localPoint } from '@visx/event';
-import { getSparseVariables } from '../../theme/slice';
-import { ChartThemeSlice, type ChartSliceState } from './ChartSlice';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { chartGrouped, type ChartSlicePatch } from './ChartSlice';
+import { useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useRovingFocus } from './useRovingFocus';
 import { ChartLegend } from './ChartLegend';
 import { ChartTooltip } from './ChartTooltip';
 import { ChartEmptyState } from './ChartEmptyState';
 import { getSeriesColor } from './chartColors';
 import { type ChartSeries } from './ChartTypes';
 
-export interface BarChartProps {
+export interface BarChartProps extends DataAttributes {
   /** X-axis category labels, one per data position. */
   categories: string[];
   /** One or more series, each with one value per `categories` entry. A single series renders ungrouped bars and no legend. */
@@ -29,7 +31,7 @@ export interface BarChartProps {
   /** `'bottom'` (default) wraps the legend below the chart; `'side'` places it beside the chart, stacked vertically. */
   legendPosition?: 'bottom' | 'side';
   /** Per-instance override for the chart's gridline visibility. */
-  overrides?: Partial<ChartSliceState>;
+  overrides?: ChartSlicePatch;
 }
 
 const MARGIN = { top: 16, right: 16, bottom: 32, left: 44 };
@@ -54,10 +56,13 @@ export const BarChart: React.FC<BarChartProps> = ({
   title = 'Bar chart',
   legendPosition = 'bottom',
   overrides,
+  ...rest
 }) => {
   const isSide = legendPosition === 'side';
-  const chartVars = getSparseVariables(ChartThemeSlice, overrides ?? {});
+  const { vars: chartVars } = useInstanceScopedOverrides(chartGrouped, overrides);
   const { tooltipData, tooltipLeft, tooltipTop, tooltipOpen, showTooltip, hideTooltip } = useTooltip<HoverDatum>();
+
+  const { getItemProps } = useRovingFocus(categories.length * series.length);
 
   const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
@@ -92,10 +97,10 @@ export const BarChart: React.FC<BarChartProps> = ({
 
   return (
     <div style={{ position: 'relative', display: isSide ? 'inline-flex' : 'block', alignItems: isSide ? 'center' : undefined, gap: isSide ? '1.25rem' : undefined, ...chartVars }}>
-      <svg width={width} height={height} role="graphics-document" aria-roledescription="bar chart" aria-label={title}>
+      <svg {...pickDataAttributes(rest)} width={width} height={height} role="graphics-document" aria-roledescription="bar chart" aria-label={title}>
         <title>{title}</title>
         <Group left={MARGIN.left} top={MARGIN.top}>
-          <g aria-hidden="true" style={{ opacity: 'var(--ai-chart-grid-opacity, 1)' } as React.CSSProperties}>
+          <g aria-hidden="true" style={{ opacity: 'var(--ai-chart-grid-opacity)' } as React.CSSProperties}>
             {valueScale.ticks(5).map((tick, i) => (
               <line
                 key={i}
@@ -103,7 +108,7 @@ export const BarChart: React.FC<BarChartProps> = ({
                 x2={innerWidth}
                 y1={valueScale(tick)}
                 y2={valueScale(tick)}
-                stroke="var(--ai-border)"
+                stroke="var(--ai-color-border)"
                 strokeWidth={1}
               />
             ))}
@@ -123,6 +128,7 @@ export const BarChart: React.FC<BarChartProps> = ({
                   const color = getSeriesColor(si);
                   const isHovered =
                     tooltipOpen && tooltipData?.category === category && tooltipData?.seriesLabel === s.label;
+                  const roving = getItemProps(ci * series.length + si);
                   return (
                     <BarRounded
                       key={s.label}
@@ -133,12 +139,12 @@ export const BarChart: React.FC<BarChartProps> = ({
                       radius={4}
                       top
                       fill={color}
-                      stroke={isHovered ? 'var(--ai-bg-surface)' : 'none'}
+                      stroke={isHovered ? 'var(--ai-color-surface)' : 'none'}
                       style={
                         isHovered
                           ? ({
-                              strokeWidth: 'var(--ai-chart-hover-ring-width, 0.125rem)',
-                              filter: 'brightness(var(--ai-chart-hover-brightness, 1.1))',
+                              strokeWidth: 'var(--ai-chart-hover-ring-width)',
+                              filter: 'brightness(var(--ai-chart-hover-brightness))',
                             } as React.CSSProperties)
                           : undefined
                       }
@@ -149,9 +155,11 @@ export const BarChart: React.FC<BarChartProps> = ({
                         handleHover(e, { category, seriesLabel: s.label, value, color }, bandX + centeredX + barWidth / 2, barY)
                       }
                       onPointerLeave={hideTooltip}
-                      onFocus={() => showTooltip({ tooltipData: { category, seriesLabel: s.label, value, color }, tooltipLeft: MARGIN.left + bandX + centeredX + barWidth / 2, tooltipTop: MARGIN.top + barY })}
+                      innerRef={roving.ref}
+                      onKeyDown={roving.onKeyDown}
+                      onFocus={() => { roving.onFocus(); showTooltip({ tooltipData: { category, seriesLabel: s.label, value, color }, tooltipLeft: MARGIN.left + bandX + centeredX + barWidth / 2, tooltipTop: MARGIN.top + barY }); }}
                       onBlur={hideTooltip}
-                      tabIndex={0}
+                      tabIndex={roving.tabIndex}
                     />
                   );
                 })}
@@ -161,16 +169,16 @@ export const BarChart: React.FC<BarChartProps> = ({
           <AxisBottom
             top={innerHeight}
             scale={categoryScale}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'middle' })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'middle' })}
           />
           <AxisLeft
             scale={valueScale}
             numTicks={5}
-            stroke="var(--ai-border)"
-            tickStroke="var(--ai-border)"
-            tickLabelProps={() => ({ fill: 'var(--ai-text-secondary)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
+            stroke="var(--ai-color-border)"
+            tickStroke="var(--ai-color-border)"
+            tickLabelProps={() => ({ fill: 'var(--ai-color-text-muted)', fontSize: 11, textAnchor: 'end', dx: -4, dy: 4 })}
           />
         </Group>
       </svg>

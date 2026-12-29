@@ -8,18 +8,23 @@
 import React, { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { ANCHORED_POP, DROPDOWN_COLLISION, OverlayCSP, useOverlayAnimations, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
+import { ANCHORED_POP, DROPDOWN_COLLISION, OverlayAnimationSheet, OverlayCSP, useAnchoredBoundary, useOverlayLayer } from '../Overlay/baseui/overlayLayer';
 import { Listbox, type ListboxOptionData } from '../Listbox/Listbox';
+import { PortalBoundary } from '../../theme/portalBoundary';
 import { useOptionalFormContext } from './FormContext';
 import { FieldContext } from './FieldContext';
+import { useFieldInvalid, INVALID_COLOR } from './useFieldInvalid';
+import { useFieldDescribedBy } from './useFieldDescribedBy';
 import { aiBus } from '../../eventBus/eventBus';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useSurfaceOverlay, useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 import { useTargetDocument } from '../../theme/targetDocumentContext';
 import { type SubthemeName } from '../../theme/subtheme';
 import { type SquareCornerOption, resolveSquareCorners } from '../Card/Card';
+import { cornerRadius, paintBg, readCorners } from '../../theme/ruleReads';
 import { useUIGroupSquareCorners } from '../UIGroup/UIGroupContext';
-import { SelectThemeSlice, type SelectSliceState } from './SelectSlice';
+import { selectGrouped, type SelectSlicePatch } from './SelectSlice';
 import { CONTROL_FONT_SIZE_VAR, resolveControlPadding, type ControlSize } from '../../theme/controlSize';
 
 /** Data shape for each option in a `<Select>` dropdown. */
@@ -42,7 +47,7 @@ export interface SelectOptionData {
  *
  * Binds to Form context via `name`. Emits `select:changed` on the event bus.
  */
-export interface SelectProps {
+export interface SelectProps extends DataAttributes {
   /** Element id. Auto-derived from `name` (or the inherited `<FormField>` name) if omitted — needed for `<FormField>`'s `<label htmlFor>` to associate with this control. */
   id?: string;
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. */
@@ -60,6 +65,10 @@ export interface SelectProps {
    * the value it displays).
    */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** Array of selectable options. */
   options: SelectOptionData[];
   /** Controlled selected value. */
@@ -71,7 +80,7 @@ export interface SelectProps {
   /** If true, the select is non-interactive. */
   disabled?: boolean;
   /** Per-instance overrides for trigger padding and item density. Only applies at the default `size="md"` — see `<Input>`'s own `size` doc for why. */
-  overrides?: Partial<SelectSliceState> & { subtheme?: SubthemeName };
+  overrides?: SelectSlicePatch & { subtheme?: SubthemeName };
   /** Control size, standardized with `<Button>` and every other sized control so instances line up in a `<UIGroup>` row. @default 'md' */
   size?: ControlSize;
   /** Explicit corner-squaring override, e.g. for a `<UIGroup>` member. See `<Button>`'s own identical prop for the general pattern. */
@@ -81,12 +90,16 @@ export interface SelectProps {
 /**
  * @manifest Dropdown select control bound to Form context: a select-only combobox over the toolkit's own Listbox
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  */
 export const Select: React.FC<SelectProps> = ({
   id,
   name: propName,
   placeholder = 'Select option...',
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   options,
   value: externalValue,
   defaultValue,
@@ -95,6 +108,7 @@ export const Select: React.FC<SelectProps> = ({
   overrides,
   size = 'md',
   squareCorners,
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
@@ -102,14 +116,17 @@ export const Select: React.FC<SelectProps> = ({
   const effectiveId = id ?? (fieldName || undefined);
   const formContext = useOptionalFormContext();
   const registerField = formContext?.registerField;
-  const isError = fieldName && formContext ? formContext.touched[fieldName] && !!formContext.errors[fieldName] : false;
-  const { vars: selectVars } = useSliceOverrides(SelectThemeSlice, overrides);
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+  const { vars: selectVars, groups: overriddenGroups } = useInstanceScopedOverrides(selectGrouped, overrides);
   const targetDocument = useTargetDocument();
+  // Surface mode (from React context): the popup is level 2 with no border, and the trigger's outline reads the domain's 3:1 input border.
+  const surface = useSurfaceOverlay();
+  const separation = useSeparation();
   const { container, zIndex } = useOverlayLayer('DROPDOWN');
-  useOverlayAnimations('toolcrib-select-animations', [{ className: 'ai-select-popup', ...ANCHORED_POP }]);
+  const boundary = useAnchoredBoundary();
   const uiGroupSquareCorners = useUIGroupSquareCorners();
   const cornerOverrides = resolveSquareCorners(squareCorners ?? uiGroupSquareCorners);
-  useInjectInteractionStyles();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listboxId = `${useId()}-listbox`;
 
@@ -272,8 +289,10 @@ export const Select: React.FC<SelectProps> = ({
 
   return (
     <OverlayCSP>
+      <OverlayAnimationSheet styleId="toolcrib-select-animations" parts={[{ className: 'ai-select-popup', ...ANCHORED_POP }]} />
       <BasePopover.Root open={isOpen} onOpenChange={handleOpenChange}>
         <button
+          {...pickDataAttributes(rest)}
           ref={triggerRef}
           type="button"
           id={effectiveId}
@@ -284,7 +303,7 @@ export const Select: React.FC<SelectProps> = ({
           aria-controls={isOpen ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           aria-invalid={isError || undefined}
-          aria-describedby={isError ? `${fieldName}-error` : undefined}
+          aria-describedby={describedBy}
           disabled={disabled}
           className="ai-btn ai-focus-ring"
           onClick={() => (isOpen ? setOpen(false) : openAt(selectedIndex >= 0 ? selectedIndex : first()))}
@@ -293,41 +312,42 @@ export const Select: React.FC<SelectProps> = ({
           // list. Presses inside the popup never take focus (see onMouseDown
           // on the Popup), so they don't close it.
           onBlur={() => setOpen(false)}
-          style={{
+          style={readCorners({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 'var(--ai-gap-sm, 0.5rem)',
             width: '100%',
-            padding: resolveControlPadding(size, 'var(--ai-select-trigger-padding, 0.5rem 0.75rem)'),
-            borderTopLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderTopRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomLeftRadius: 'var(--ai-radius-md, 0.375rem)',
-            borderBottomRightRadius: 'var(--ai-radius-md, 0.375rem)',
-            border: '0.0625rem solid var(--ai-border, #d1d5db)',
-            background: 'var(--ai-bg-surface, #ffffff)',
-            color: selected ? 'var(--ai-text-primary, #111827)' : 'var(--ai-text-secondary, #6b7280)',
+            padding: resolveControlPadding(size, 'var(--ai-select-trigger-padding)'),
+            borderTopLeftRadius: 'var(--ai-radius-md)',
+            borderTopRightRadius: 'var(--ai-radius-md)',
+            borderBottomLeftRadius: 'var(--ai-radius-md)',
+            borderBottomRightRadius: 'var(--ai-radius-md)',
+            // The error color when invalid, like Input; it only said so before.
+            border: `thin solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+            background: paintBg('var(--ai-color-surface)'),
+            color: selected ? 'var(--ai-color-text)' : 'var(--ai-color-text-muted)',
             fontSize: CONTROL_FONT_SIZE_VAR[size],
             textAlign: 'left',
-            outline: 'none',
             boxSizing: 'border-box',
             cursor: disabled ? 'not-allowed' : 'pointer',
             opacity: disabled ? 0.6 : 1,
-            ['--ai-btn-bg' as string]: 'var(--ai-bg-surface, #ffffff)',
+            ['--ai-btn-bg' as string]: 'var(--ai-color-surface)',
             ...selectVars,
             ...cornerOverrides,
-          }}
+          })}
         >
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {selected ? selected.label : placeholder}
+            <InstanceOverrideScope sliceId={selectGrouped.id} groups={overriddenGroups}>{selected ? selected.label : placeholder}</InstanceOverrideScope>
           </span>
-          <span aria-hidden="true" style={{ color: 'var(--ai-text-secondary, #6b7280)', fontSize: '0.75rem' }}>
+          <span aria-hidden="true" style={{ color: 'var(--ai-color-text-muted)', fontSize: '0.75rem' }}>
             ▼
           </span>
         </button>
 
         <BasePopover.Portal container={container}>
-          <BasePopover.Positioner anchor={triggerRef} side="bottom" align="start" sideOffset={4} collisionAvoidance={DROPDOWN_COLLISION} style={{ zIndex }}>
+        <PortalBoundary instance={{ subtheme: overrides?.subtheme }}>
+          <BasePopover.Positioner {...boundary} anchor={triggerRef} side="bottom" align="start" sideOffset={4} collisionAvoidance={DROPDOWN_COLLISION} style={{ zIndex }}>
             {/* selectVars again: the popup portals away from the trigger, and
                 CSS variables only inherit through the real DOM tree. */}
             <BasePopover.Popup
@@ -341,6 +361,8 @@ export const Select: React.FC<SelectProps> = ({
               // close the list mid-pick.
               onMouseDown={e => e.preventDefault()}
               className="ai-select-popup"
+              data-ai-domain="surface"
+              {...surface.attrs}
               style={{
                 // Fits the viewport (#736): Base UI's Positioner sets --available-height
                 // (space from the trigger to the viewport edge on this side),
@@ -349,30 +371,34 @@ export const Select: React.FC<SelectProps> = ({
                 display: 'flex',
                 flexDirection: 'column',
                 minWidth: 'max(11.25rem, var(--anchor-width))',
-                background: 'var(--ai-bg-surface, #ffffff)',
-                borderRadius: 'var(--ai-radius-md, 0.375rem)',
-                border: '0.0625rem solid var(--ai-border, #e5e7eb)',
-                boxShadow: 'var(--ai-shadow-md, 0 0.625rem 1.5625rem -0.3125rem rgba(0,0,0,0.15))',
+                background: surface.background ?? 'var(--ai-color-surface)',
+                ...cornerRadius('var(--ai-radius-md)'),
+                border: `${surface.dropEdge ? 'var(--ai-edge-width, thin)' : 'thin'} solid var(--ai-color-border)`,
+                boxShadow: 'var(--ai-shadow-md)',
                 overflow: 'hidden',
                 ...selectVars,
               }}
             >
-              <Listbox
-                id={listboxId}
-                // Named like the field it belongs to: axe exempts a listbox only while
-                // an open combobox points at it, and during the exit animation the field
-                // has already dropped aria-controls (#736).
-                aria-label={ariaLabel}
-                aria-labelledby={ariaLabel ? undefined : fieldCtx.labelId}
-                options={listOptions}
-                activeIndex={activeIndex}
-                selectedValues={selected ? [selected.value] : []}
-                onSelect={o => pick(options.findIndex(x => x.value === o.value))}
-                itemPadding="var(--ai-select-item-padding, 0.4375rem 0.75rem)"
-                size={size}
-              />
+              {/* Inside the portal boundary, which starts fresh: the popup carries selectVars, so it publishes them. */}
+              <InstanceOverrideScope sliceId={selectGrouped.id} groups={overriddenGroups}>
+                <Listbox
+                  id={listboxId}
+                  // Named like the field it belongs to: axe exempts a listbox only while
+                  // an open combobox points at it, and during the exit animation the field
+                  // has already dropped aria-controls (#736).
+                  aria-label={ariaLabel}
+                  aria-labelledby={ariaLabel ? undefined : fieldCtx.labelId}
+                  options={listOptions}
+                  activeIndex={activeIndex}
+                  selectedValues={selected ? [selected.value] : []}
+                  onSelect={o => pick(options.findIndex(x => x.value === o.value))}
+                  itemPadding="var(--ai-select-item-padding)"
+                  size={size}
+                />
+              </InstanceOverrideScope>
             </BasePopover.Popup>
           </BasePopover.Positioner>
+        </PortalBoundary>
         </BasePopover.Portal>
       </BasePopover.Root>
     </OverlayCSP>

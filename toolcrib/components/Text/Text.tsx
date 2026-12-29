@@ -1,10 +1,11 @@
 'use client';
 
 import React, { type AriaAttributes, type ReactNode } from 'react';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
 import { type SubthemeName } from '../../theme/subtheme';
 import { resolveColorVariant, type ColorVariant } from '../../theme/colorVariant';
-import { TextThemeSlice, TEXT_SIZE_FALLBACK, TEXT_MONO_FALLBACK, type TextSize, type TextSliceState } from './TextSlice';
+import { FONT_MONO_FALLBACK } from '../../theme/typography';
+import { textGrouped, type TextSize, type TextSlicePatch } from './TextSlice';
 
 /**
  * The elements `<Text>` can render. Deliberately closed: text-level
@@ -42,7 +43,7 @@ export interface TextProps extends AriaAttributes {
   /** Identity color (`primary`/`secondary`) for the text. Ignored if a subtheme resolves; wins over `tone`. */
   variant?: ColorVariant;
   /** Per-instance override for the size ramp (`scale`). */
-  overrides?: Partial<TextSliceState>;
+  overrides?: TextSlicePatch;
   id?: string;
   title?: string;
   lang?: string;
@@ -58,18 +59,19 @@ const WEIGHT_VAR: Record<TextWeight, string> = {
 };
 
 const TONE_VAR: Record<TextTone, string> = {
-  default: 'var(--ai-text-primary, #111827)',
-  secondary: 'var(--ai-text-secondary, #6b7280)',
+  default: 'var(--ai-color-text)',
+  secondary: 'var(--ai-color-text-muted)',
 };
 
 /**
  * @manifest Themed paragraph or inline text: size, tone, weight and status color from theme tokens, never literal styles
  * @manifestConstraints `as` is `'p'` or `'span'` only. Sets no margin; space paragraphs with `<VStack gap>`. Headings, labels and links have their own components
  * @manifestCategory Layout Primitives
- * @manifestAntiPatternAvoid A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-text-secondary)' }}>` or a styled `<span>` for secondary text
+ * @manifestAntiPatternAvoid A raw `<p style={{ fontSize: '0.8125rem', color: 'var(--ai-color-text-muted)' }}>` or a styled `<span>` for secondary text
  * @manifestAntiPatternInstead `<Text size="sm" tone="secondary">`, or `<Text as="span" ...>` inline
+ * @manifestAntiPatternDetect Grep for `<p style=` and `<span style=` carrying `fontSize` or a `color`; read each match
  */
-export const Text: React.FC<TextProps> = ({
+export const Text: React.FC<TextProps> = /* @__PURE__ */ Object.assign(({
   as: Element = 'p',
   size,
   tone,
@@ -80,10 +82,10 @@ export const Text: React.FC<TextProps> = ({
   overrides,
   children,
   ...props
-}) => {
-  const { vars, subtheme } = useSliceOverrides(TextThemeSlice, { ...overrides, subtheme: instanceSubtheme });
+}: TextProps) => {
+  const { vars, subtheme, groups: overriddenGroups } = useInstanceScopedOverrides(textGrouped, { ...overrides, subtheme: instanceSubtheme });
   // 'outline' is the appearance whose text color reads on the page's own
-  // surface: the contrast-checked `--ai-subtheme-*-text` / `-readable` tokens.
+  // surface: the contrast-checked `--ai-color-*-text` / `-readable` tokens.
   const colored = subtheme || variant ? resolveColorVariant({ subtheme, variant, appearance: 'outline' }) : null;
   const color = colored?.color ?? (tone ? TONE_VAR[tone] : undefined);
 
@@ -92,16 +94,14 @@ export const Text: React.FC<TextProps> = ({
       {...props}
       style={{
         margin: 0,
-        ...(size ? { fontSize: `var(--ai-text-size-${size}, ${TEXT_SIZE_FALLBACK[size]})` } : {}),
+        ...(size ? { fontSize: `var(--ai-text-size-${size})` } : {}),
         ...(color ? { color } : {}),
         ...(weight ? { fontWeight: WEIGHT_VAR[weight] } : {}),
-        ...(mono ? { fontFamily: `var(--ai-text-font-mono, ${TEXT_MONO_FALLBACK})` } : {}),
+        ...(mono ? { fontFamily: `var(--ai-font-mono, ${FONT_MONO_FALLBACK})` } : {}),
         ...vars,
       }}
     >
-      {children}
+      <InstanceOverrideScope sliceId={textGrouped.id} groups={overriddenGroups}>{children}</InstanceOverrideScope>
     </Element>
   );
-};
-
-Text.displayName = 'Text';
+}, { displayName: 'Text' });

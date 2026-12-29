@@ -1,4 +1,8 @@
+'use client';
+
 import { TooltipWithBounds } from '@visx/tooltip';
+import { useSurfaceOverlay } from '../../theme/SurfaceContext';
+import { cornerRadius } from '../../theme/ruleReads';
 
 export interface ChartTooltipRow {
   label: string;
@@ -12,7 +16,7 @@ export interface ChartTooltipRow {
  * not part of the public manifest. Values lead (bold); labels follow
  * (regular weight) — the legend's hierarchy inverted, since here the
  * reader already has the series and wants the number. Both use
- * `--ai-text-primary`, not a secondary/muted tone: at tooltip scale
+ * `--ai-color-text`, not a secondary/muted tone: at tooltip scale
  * (0.75rem) a muted label reads as low-contrast rather than "secondary
  * emphasis," so weight alone carries the distinction. Series identity
  * rides a short stroke beside each row, not a filled swatch.
@@ -28,25 +32,29 @@ export function ChartTooltip({
   title?: string;
   rows: ChartTooltipRow[];
 }) {
+  // Surface mode (from React context): level 2 with no border.
+  const surface = useSurfaceOverlay();
   return (
     <TooltipWithBounds
       left={left}
       top={top}
-      unstyled
+      // No `unstyled`: visx drops the `style` below when it is set, and the box is needed in both modes.
       applyPositionStyle
       role="tooltip"
+      data-ai-domain="surface"
+      {...surface.attrs}
       style={{
-        background: 'var(--ai-bg-surface)',
-        border: '1px solid var(--ai-border)',
-        borderRadius: 'var(--ai-radius-sm, 0.375rem)',
+        background: surface.background ?? 'var(--ai-color-surface)',
+        border: `${surface.dropEdge ? 'var(--ai-edge-width, 1px)' : '1px'} solid var(--ai-color-border)`,
+        ...cornerRadius('var(--ai-radius-sm)'),
         padding: '0.5rem 0.625rem',
-        boxShadow: 'var(--ai-chart-tooltip-shadow, 0 0.25rem 0.75rem -0.125rem rgba(0, 0, 0, 0.15))',
+        boxShadow: 'var(--ai-chart-tooltip-shadow)',
         pointerEvents: 'none',
         minWidth: '8rem',
       }}
     >
       {title && (
-        <div style={{ fontWeight: 'var(--ai-font-weight-semibold, 600)', fontSize: '0.8125rem', color: 'var(--ai-text-primary)', marginBottom: '0.25rem' }}>
+        <div style={{ fontWeight: 'var(--ai-font-weight-semibold, 600)', fontSize: '0.8125rem', color: 'var(--ai-color-text)', marginBottom: '0.25rem' }}>
           {title}
         </div>
       )}
@@ -55,8 +63,8 @@ export function ChartTooltip({
           {row.color && (
             <span aria-hidden="true" style={{ display: 'inline-block', width: '0.75rem', height: '0.125rem', background: row.color, flexShrink: 0 }} />
           )}
-          <span style={{ fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-normal, 400)', color: 'var(--ai-text-primary)' }}>{row.label}</span>
-          <strong style={{ fontSize: '0.8125rem', color: 'var(--ai-text-primary)', marginLeft: 'auto', whiteSpace: 'nowrap' }}>{row.value}</strong>
+          <span style={{ fontSize: '0.75rem', fontWeight: 'var(--ai-font-weight-normal, 400)', color: 'var(--ai-color-text)' }}>{row.label}</span>
+          <strong style={{ fontSize: '0.8125rem', color: 'var(--ai-color-text)', marginLeft: 'auto', whiteSpace: 'nowrap' }}>{row.value}</strong>
         </div>
       ))}
     </TooltipWithBounds>

@@ -1,69 +1,48 @@
 'use client';
 
-import React, { type ReactNode, useEffect, useRef } from 'react';
+import React, { type ReactNode, useRef } from 'react';
 import { Accordion as BaseAccordion } from '@base-ui/react/accordion';
 import { aiBus } from '../../eventBus/eventBus';
-import { useSliceOverrides } from '../../theme/useSliceOverrides';
-import { AccordionThemeSlice, type AccordionSliceState } from './AccordionSlice';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { InstanceOverrideScope, useInstanceScopedOverrides } from '../../theme/instanceScope';
+import { useThemeSliceContext } from '../../theme/SliceContextContext';
+import { deepEqual } from '../../theme/patchAlgebra';
+import { useSurfaceContainer } from '../../theme/SurfaceContext';
+import { accordionGrouped, type AccordionSlicePatch } from './AccordionSlice';
 import { useStableId } from '../shared/useStableId';
-import { injectGlobalStyle } from '../../theme/injectGlobalStyle';
-import { useTargetDocument } from '../../theme/targetDocumentContext';
-import { useNonce } from '../../theme/nonceContext';
+import { ComponentSheet } from '../../theme/styleWriter';
+import { CONTROL_RESET, cornerRadius, paintBg, paintColor } from '../../theme/ruleReads';
 
 const ACCORDION_STYLE_ID = 'toolcrib-accordion-styles';
 
-// Same rationale as Toast's injectToastAnimations(): the expand/collapse
-// animation needs to play a *different* keyframe depending on the panel's
-// state (Base UI: `[data-open]` while open, `[data-ending-style]` through
-// the close, #702), which an inline `style.animation` can't
-// express (its value doesn't change between renders just because a
-// data-attribute did, so the browser never restarts it) — only a real
-// stylesheet rule can react to the attribute change. This used to live
-// only in the demo app's own index.css, which worked for the demo but left
-// any other consumer with an Accordion whose content panel never actually
-// animated (no @keyframes anywhere) and no hover/chevron-rotation styling
-// either.
-function injectAccordionStyles(targetDocument?: Document, nonce?: string): void {
-  injectGlobalStyle(
-    ACCORDION_STYLE_ID,
-    `
-    @keyframes ai-accordion-slide-down {
-      from { height: 0; opacity: 0; transform: translateY(-0.25rem); }
-      to { height: var(--accordion-panel-height); opacity: 1; transform: translateY(0); }
-    }
+// The expand/collapse animation needs to play a *different* keyframe depending
+// on the panel's state (Base UI: `[data-open]` while open,
+// `[data-ending-style]` through the close, #702), which an inline
+// `style.animation` can't express (its value doesn't change between renders
+// just because a data-attribute did, so the browser never restarts it) — only
+// a real stylesheet rule can react to the attribute change. The open half is
+// in accordionFirstPaint.ts.
+const ACCORDION_CSS = `
     @keyframes ai-accordion-slide-up {
       from { height: var(--accordion-panel-height); opacity: 1; transform: translateY(0); }
       to { height: 0; opacity: 0; transform: translateY(-0.25rem); }
     }
     .ai-accordion-content {
-      overflow: hidden;
       /* Keyframe-driven: the theme-wide transition rule would give Base UI a second animation type to detect on this panel (it warns, and has to guess which one to wait on). */
       transition: none;
     }
-    .ai-accordion-content[data-open] {
-      animation: var(--ai-accordion-animation, ai-accordion-slide-down 0.25s cubic-bezier(0.16, 1, 0.3, 1));
-    }
     .ai-accordion-content[data-ending-style],
     .ai-accordion-content[data-closed] {
-      animation: var(--ai-accordion-close-animation, ai-accordion-slide-up 0.25s cubic-bezier(0.16, 1, 0.3, 1));
+      animation: var(--ai-accordion-close-animation, ai-accordion-slide-up var(--ai-duration-normal) var(--ai-easing-emphasized));
     }
     .ai-accordion-trigger:hover {
-      background: var(--ai-bg-surface, #ffffff) !important;
-      color: var(--ai-color-primary, #3b82f6) !important;
+      --ai-paint-bg: var(--ai-accordion-hover-bg, var(--ai-color-surface));
+      --ai-paint-color: var(--ai-color-primary-readable);
     }
     .ai-accordion-chevron {
-      transition: transform var(--ai-transition-duration-normal, 0.22s) var(--ai-transition-easing, cubic-bezier(0.16, 1, 0.3, 1));
-      display: inline-block;
+      transition: transform var(--ai-duration-normal) var(--ai-easing-emphasized);
     }
-    .ai-accordion-trigger[data-panel-open] .ai-accordion-chevron {
-      transform: rotate(180deg);
-      color: var(--ai-color-primary, #3b82f6);
-    }
-    `,
-    targetDocument,
-    nonce
-  );
-}
+`;
 
 /** Data shape for each item in a data-driven `<Accordion>`. */
 export interface AccordionItemData {
@@ -83,7 +62,7 @@ export interface AccordionItemData {
  * Data-driven: pass an `items` array and the component renders all panels.
  * Emits `accordion:opened` / `accordion:closed` events on the event bus.
  */
-export interface AccordionProps {
+export interface AccordionProps extends DataAttributes {
   /** Unique identifier for event bus targeting. Auto-generated if omitted. */
   id?: string;
   /** Array of items to render as accordion panels. */
@@ -95,8 +74,21 @@ export interface AccordionProps {
   type?: 'single' | 'multiple';
   /** Value of the initially expanded panel (for `type='single'`). */
   defaultValue?: string;
-  /** Per-instance overrides for header padding, item gap, variant, and panel animation. */
-  overrides?: Partial<AccordionSliceState>;
+  /** Per-instance overrides for header padding, item gap, frame (variant and edge), and panel animation. */
+  overrides?: AccordionSlicePatch;
+}
+
+/**
+ * Whether the instance chose its own item frame: a constant other than the slice's default, or a fiber patch that
+ * changes the theme's current frame. A restated default and a theme-level value do not count.
+ */
+function useExplicitFrame(overrides: AccordionSlicePatch | undefined): boolean {
+  const sliceContext = useThemeSliceContext();
+  const patch = accordionGrouped.normalizePatch(overrides).frame;
+  if (patch === undefined || patch.kind === 'id') return false;
+  if (patch.kind === 'const') return !deepEqual(patch.value, accordionGrouped.defaultState.frame);
+  const themeState = accordionGrouped.normalizeState(sliceContext?.sliceStates?.accordion);
+  return !deepEqual(accordionGrouped.apply(themeState, { frame: patch }).frame, themeState.frame);
 }
 
 /**
@@ -110,14 +102,12 @@ export const Accordion: React.FC<AccordionProps> = ({
   type = 'single',
   defaultValue,
   overrides,
+  ...rest
 }) => {
   const id = useStableId(propId, 'accordion');
-  const { vars } = useSliceOverrides(AccordionThemeSlice, overrides);
-  const targetDocument = useTargetDocument();
-  const nonce = useNonce();
-  useEffect(() => {
-    injectAccordionStyles(targetDocument, nonce);
-  }, [targetDocument, nonce]);
+  const { vars, groups: overriddenGroups } = useInstanceScopedOverrides(accordionGrouped, overrides);
+  // An explicit border choice keeps its line and takes no level.
+  const surface = useSurfaceContainer({ explicitBorder: useExplicitFrame(overrides) });
 
   // Tracks which item values are currently open so onValueChange can emit
   // one accordion:opened/closed per item that actually changed state —
@@ -127,7 +117,10 @@ export const Accordion: React.FC<AccordionProps> = ({
   const previousOpenRef = useRef<Set<string>>(new Set(defaultValue ? [defaultValue] : []));
 
   return (
+    <>
+    <ComponentSheet id={ACCORDION_STYLE_ID} css={ACCORDION_CSS} />
     <BaseAccordion.Root
+      {...pickDataAttributes(rest)}
       multiple={type === 'multiple'}
       defaultValue={defaultValue ? [defaultValue] : undefined}
       onValueChange={(val) => {
@@ -150,50 +143,55 @@ export const Accordion: React.FC<AccordionProps> = ({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 'var(--ai-accordion-item-gap, 0.375rem)',
+        gap: 'var(--ai-accordion-item-gap)',
         width: '100%',
         ...vars,
       }}
     >
-      {items.map((item) => (
+      <InstanceOverrideScope sliceId={accordionGrouped.id} groups={overriddenGroups}>
+      {surface.wrap(items.map((item) => (
         <BaseAccordion.Item
           key={item.value}
           value={item.value}
           disabled={item.disabled}
+          {...surface.attrs}
           style={{
-            borderRadius: 'var(--ai-accordion-border-radius, var(--ai-radius-md, 0.375rem))',
-            border: 'var(--ai-accordion-border, 0.0625rem solid var(--ai-border, #e5e7eb))',
-            background: 'var(--ai-bg-surface, #ffffff)',
+            ...cornerRadius('var(--ai-accordion-border-radius, var(--ai-radius-md))'),
+            border: surface.dropEdge
+              ? 'var(--ai-edge-width, thin) solid var(--ai-color-border)'
+              : 'var(--ai-accordion-border, thin solid var(--ai-color-border))',
+            background: surface.background ?? 'var(--ai-color-surface)',
+            // The stylesheet's trigger hover reads this, so a level's hover tone replaces the page's.
+            ...(surface.level !== null ? { '--ai-accordion-hover-bg': 'var(--ai-color-hover-bg)' } : {}),
             overflow: 'hidden',
           }}
         >
           <BaseAccordion.Header style={{ margin: 0 }}>
             <BaseAccordion.Trigger
-              className="ai-accordion-trigger"
+              className="ai-accordion-trigger ai-focus-ring"
               style={{
-                all: 'unset',
+                ...CONTROL_RESET,
                 width: '100%',
                 boxSizing: 'border-box',
-                padding: 'var(--ai-accordion-header-padding, 0.875rem 1.125rem)',
+                padding: 'var(--ai-accordion-header-padding)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 fontWeight: 'var(--ai-font-weight-semibold, 600)',
                 fontSize: '0.9rem',
-                color: 'var(--ai-text-primary, #111827)',
+                color: paintColor('var(--ai-color-text)'),
                 cursor: item.disabled ? 'not-allowed' : 'pointer',
-                background: 'var(--ai-bg-container, #f9fafb)',
-                transition: 'background var(--ai-transition-duration-fast, 0.15s) var(--ai-transition-easing, ease), color var(--ai-transition-duration-fast, 0.15s) var(--ai-transition-easing, ease)',
+                background: paintBg(surface.level !== null ? 'transparent' : 'var(--ai-color-surface-container)'),
               }}
             >
               <span>{item.title}</span>
-              <span className="ai-accordion-chevron" style={{ fontSize: '0.75rem', color: 'var(--ai-text-secondary, #6b7280)' }}>▼</span>
+              <span className="ai-accordion-chevron" style={{ fontSize: '0.75rem', color: 'var(--ai-color-text-muted)' }}>▼</span>
             </BaseAccordion.Trigger>
           </BaseAccordion.Header>
 
           <BaseAccordion.Panel
             className="ai-accordion-content"
-            data-testid={`accordion-content-${item.value}`}
+            data-ai-testid={`accordion-content-${item.value}`}
             style={{
               // No padding/border/font styling here — this is the element
               // whose `height` the injected keyframes above actually
@@ -219,17 +217,19 @@ export const Accordion: React.FC<AccordionProps> = ({
           >
             <div
               style={{
-                padding: 'var(--ai-padding-xl, 1rem 1.125rem)',
+                padding: 'var(--ai-padding-xl)',
                 fontSize: '0.875rem',
-                color: 'var(--ai-text-primary, #111827)',
-                borderTop: '0.0625rem solid var(--ai-border, #e5e7eb)',
+                color: 'var(--ai-color-text)',
+                borderTop: 'thin solid var(--ai-color-border)',
               }}
             >
               {item.content}
             </div>
           </BaseAccordion.Panel>
         </BaseAccordion.Item>
-      ))}
+      )))}
+      </InstanceOverrideScope>
     </BaseAccordion.Root>
+    </>
   );
 };

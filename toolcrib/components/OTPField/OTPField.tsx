@@ -8,14 +8,18 @@ import { useFieldsetDisabled } from '../Fieldset/FieldsetContext';
 // wrong, which is why this stays on a library primitive.
 import { OTPField as BaseOTPField } from '@base-ui/react/otp-field';
 import { useOptionalFormContext } from '../Form/FormContext';
+import { useFieldInvalid, INVALID_COLOR } from '../Form/useFieldInvalid';
+import { useFieldDescribedBy } from '../Form/useFieldDescribedBy';
 import { FieldContext } from '../Form/FieldContext';
 import { aiBus } from '../../eventBus/eventBus';
-import { useInjectInteractionStyles } from '../../theme/interactionStyles';
+import { type DataAttributes, pickDataAttributes } from '../../theme/safeProps';
+import { cornerRadius } from '../../theme/ruleReads';
 import { CONTROL_FONT_SIZE_VAR, type ControlSize } from '../../theme/controlSize';
 import { useLocaleStrings } from '../Locale/LocaleContext';
+import { useSeparation, controlBorderColor } from '../../theme/SurfaceContext';
 
 /** Props for `<OTPField>`. */
-export interface OTPFieldProps {
+export interface OTPFieldProps extends DataAttributes {
   /** Field name. Auto-inherited from parent `<FormField>` if omitted. Inside a `<Form>`, the stored value is one string. */
   name?: string;
   /** Number of cells. @default 6 */
@@ -36,6 +40,10 @@ export interface OTPFieldProps {
   label?: ReactNode;
   /** Accessible name for the group when there is no visible label. */
   'aria-label'?: string;
+  /** Marks the control invalid, overriding the Form-derived state (touched + schema error). Also usable outside a `<Form>`. */
+  'aria-invalid'?: boolean;
+  /** Ids of elements that describe the control; merged with the field's helper text and error message. */
+  'aria-describedby'?: string;
   /** If true, the field is non-interactive. */
   disabled?: boolean;
   /** Control size, standardized with `<Input>` and every other sized control. @default 'md' */
@@ -47,8 +55,11 @@ const CELL_SIZE: Record<ControlSize, string> = { sm: '2rem', md: '2.5rem', lg: '
 /**
  * @manifest One-time code / PIN input: one cell per character with auto-advance, backspace-to-previous, paste distribution and SMS autofill (`autocomplete="one-time-code"`), bound to a Form as one string
  * @manifestCategory Form Controls
+ * @manifestStates default, focused, disabled, invalid
+ * @manifestGuarantees form-contract
  * @manifestAntiPatternAvoid A row of hand-rolled single-character `<input>`s with manual focus moving, paste splitting and keyboard handling
  * @manifestAntiPatternInstead `<OTPField length={6} onComplete={verify} />` inside a `<FormField>`; the Form value is the code as one string
+ * @manifestAntiPatternDetect Grep for a row of single-character inputs (`maxLength={1}`) with focus moving to the next input via refs; read each match
  */
 export const OTPField: React.FC<OTPFieldProps> = ({
   name: propName,
@@ -61,8 +72,11 @@ export const OTPField: React.FC<OTPFieldProps> = ({
   mask = false,
   label,
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   disabled: disabledProp = false,
   size = 'md',
+  ...rest
 }) => {
   const disabled = useFieldsetDisabled(disabledProp);
   const fieldCtx = useContext(FieldContext);
@@ -71,7 +85,7 @@ export const OTPField: React.FC<OTPFieldProps> = ({
   const registerField = formContext?.registerField;
   const strings = useLocaleStrings().otpField;
   const ownLabelId = useId();
-  useInjectInteractionStyles();
+  const separation = useSeparation();
 
   useEffect(() => {
     // Seeded with defaultValue when the Form has no value for the field yet.
@@ -84,9 +98,22 @@ export const OTPField: React.FC<OTPFieldProps> = ({
   const [localValue, setLocalValue] = useState(defaultValue ?? '');
   const formValue = isFormBound ? formContext!.values[fieldName] : undefined;
   const code = externalValue !== undefined ? externalValue : isFormBound ? (typeof formValue === 'string' ? formValue : '') : localValue;
-  const isError = isFormBound ? !!(formContext!.touched[fieldName] && formContext!.errors[fieldName]) : false;
+  const isError = useFieldInvalid(fieldName, ariaInvalid);
+  const describedBy = useFieldDescribedBy(ariaDescribedBy, isError, fieldName ? `${fieldName}-error` : undefined);
+
+  // Cleared from outside (resetForm, a controlled reset): Base UI keeps its
+  // active cell, so Tab would land mid-code. Remount the cells then; the
+  // user deleting every digit (lastEmitted '') keeps focus where it is.
+  const [lastEmitted, setLastEmitted] = useState(code);
+  const [prevCode, setPrevCode] = useState(code);
+  const [cellsKey, setCellsKey] = useState(0);
+  if (code !== prevCode) {
+    setPrevCode(code);
+    if (code === '' && lastEmitted !== '') setCellsKey(k => k + 1);
+  }
 
   const handleChange = (next: string) => {
+    setLastEmitted(next);
     if (isFormBound) {
       formContext!.setFieldValue(fieldName, next);
       formContext!.setFieldTouched(fieldName, true);
@@ -105,7 +132,7 @@ export const OTPField: React.FC<OTPFieldProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
       {label && (
-        <span id={ownLabelId} style={{ fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-text-primary, #111827)' }}>
+        <span id={ownLabelId} style={{ fontSize: CONTROL_FONT_SIZE_VAR[size], fontWeight: 'var(--ai-font-weight-semibold, 600)', color: 'var(--ai-color-text)' }}>
           {label}
         </span>
       )}
@@ -114,6 +141,8 @@ export const OTPField: React.FC<OTPFieldProps> = ({
           comes from this hidden span instead. */}
       <span id={`${ownLabelId}-cell-1`} hidden>{cellName(1, length)}</span>
       <BaseOTPField.Root
+        {...pickDataAttributes(rest)}
+        key={cellsKey}
         length={length}
         value={code}
         onValueChange={handleChange}
@@ -123,7 +152,7 @@ export const OTPField: React.FC<OTPFieldProps> = ({
         name={fieldName || undefined}
         aria-labelledby={labelledBy}
         aria-label={!label ? ariaLabel : undefined}
-        aria-describedby={isError ? `${fieldName}-error` : undefined}
+        aria-describedby={describedBy}
         style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}
       >
         {Array.from({ length }, (_, i) => (
@@ -142,10 +171,10 @@ export const OTPField: React.FC<OTPFieldProps> = ({
               fontSize: CONTROL_FONT_SIZE_VAR[size],
               fontFamily: 'inherit',
               fontVariantNumeric: 'tabular-nums',
-              color: 'var(--ai-text-primary, #111827)',
-              background: disabled ? 'var(--ai-bg-container, #f3f4f6)' : 'var(--ai-bg-surface, #ffffff)',
-              border: `var(--ai-input-border-width, 0.0625rem) solid ${isError ? 'var(--ai-subtheme-error, #ef4444)' : 'var(--ai-border, #d1d5db)'}`,
-              borderRadius: 'var(--ai-radius-md, 0.375rem)',
+              color: 'var(--ai-color-text)',
+              background: disabled ? 'var(--ai-color-surface-container)' : 'var(--ai-color-surface)',
+              border: `var(--ai-input-border-width) solid ${isError ? INVALID_COLOR : controlBorderColor(separation, '#d1d5db')}`,
+              ...cornerRadius('var(--ai-radius-md)'),
             }}
           />
         ))}
